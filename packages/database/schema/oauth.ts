@@ -54,7 +54,7 @@ export const oauthClient = pgTable(
     grantTypes: text("grantTypes").array(),
     responseTypes: text("responseTypes").array(),
     requirePKCE: boolean("requirePKCE"),
-    dpopBoundAccessTokens: boolean("dpopBoundAccessTokens").notNull().default(false),
+    dpopBoundAccessTokens: boolean("dpopBoundAccessTokens").default(false),
     referenceId: text("referenceId"),
     metadata: jsonb("metadata").$type<Json>(),
   },
