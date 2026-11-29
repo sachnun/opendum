@@ -93,7 +93,7 @@ jobs:
           docker image save "$API_IMAGE" | gzip | ssh -i dokku_key \
             -o StrictHostKeyChecking=accept-new \
             -o UserKnownHostsFile="$RUNNER_TEMP/dokku_known_hosts" \
-            "dokku@$DOKKU_HOST" "dokku -- gunzip | git:load-image $DOKKU_APP '$API_IMAGE'"
+            "dokku@$DOKKU_HOST" "git:load-image $DOKKU_APP '$API_IMAGE'"
 
       - name: Verify deployment health
         run: |
@@ -104,7 +104,8 @@ jobs:
             if ssh -i dokku_key \
               -o StrictHostKeyChecking=accept-new \
               -o UserKnownHostsFile="$RUNNER_TEMP/dokku_known_hosts" \
-              "dokku@$DOKKU_HOST" "ps:report $DOKKU_APP" | grep -qi 'ps-retrieved.*true'; then
+              "dokku@$DOKKU_HOST" "ps:report $DOKKU_APP" | grep -qi 'Running:.*true'; then
+              curl -fsS --retry 5 --retry-delay 5 https://api.opendum.com/health
               exit 0
             fi
             sleep 10
