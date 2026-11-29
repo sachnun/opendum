@@ -1,0 +1,1 @@
+/health CHECKS=http://localhost:8000/health wait=200
