@@ -93,7 +93,7 @@ jobs:
           docker image save "$API_IMAGE" | gzip | ssh -i dokku_key \
             -o StrictHostKeyChecking=accept-new \
             -o UserKnownHostsFile="$RUNNER_TEMP/dokku_known_hosts" \
-            "dokku@$DOKKU_HOST" "gunzip | git:load-image $DOKKU_APP '$API_IMAGE'"
+            "dokku@$DOKKU_HOST" "-- gunzip | git:load-image $DOKKU_APP '$API_IMAGE'"
 
       - name: Verify deployment health
         run: |
