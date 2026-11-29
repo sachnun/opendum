@@ -28,17 +28,6 @@ const metadata = {
   token_endpoint_auth_method: "none",
 };
 
-await mock.module("@better-auth/cimd/node", () => ({
-  fetchClientMetadataResource: async () =>
-    new Response(JSON.stringify(metadata), {
-      status: 200,
-      headers: {
-        "content-type": "application/json",
-        "cache-control": "no-store",
-      },
-    }),
-}));
-
 await mock.module("@opendum/api/web/services/points", () => ({
   ensureBalance: () => Effect.succeed(null),
 }));
@@ -74,7 +63,14 @@ describe("CIMD client refresh", () => {
       dpopBoundAccessTokens: true,
       updatedAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
     });
-    auth = createAuth(testDb, { baseURL: API });
+    auth = createAuth(testDb, {
+      baseURL: API,
+      fetchClientMetadataResource: async () =>
+        new Response(JSON.stringify(metadata), {
+          status: 200,
+          headers: { "content-type": "application/json", "cache-control": "no-store" },
+        }),
+    });
   });
 
   afterAll(async () => {

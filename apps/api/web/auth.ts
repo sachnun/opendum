@@ -26,7 +26,12 @@ export function roleOf(email: string | null | undefined): string {
   return maintainerRole(email) === "maintainer" ? ADMIN_ROLE : USER_ROLE;
 }
 
-export function createAuth(db: Database = defaultDb, options: { baseURL?: string } = {}) {
+type CreateAuthOptions = {
+  baseURL?: string;
+  fetchClientMetadataResource?: typeof fetchClientMetadataResource;
+};
+
+export function createAuth(db: Database = defaultDb, options: CreateAuthOptions = {}) {
   const baseURL = options.baseURL ?? process.env.BETTER_AUTH_URL;
   const issuer = oauthIssuer(baseURL);
   return betterAuth({
@@ -115,7 +120,7 @@ export function createAuth(db: Database = defaultDb, options: { baseURL?: string
         enforcePerClientResources: false,
       }),
       cimd({
-        fetchClientMetadataResource,
+        fetchClientMetadataResource: options.fetchClientMetadataResource ?? fetchClientMetadataResource,
         metadataProfile: "mcp-2026-07-28",
       }),
       admin({
