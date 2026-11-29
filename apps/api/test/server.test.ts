@@ -32,13 +32,14 @@ describe("routes", () => {
 });
 
 describe("config", () => {
-  it("applies cors for any origin", () => {
+  it("allows credentialed CORS from the web app origins", () => {
     expect(config.routeRules?.["/**"]).toMatchObject({
       cors: {
-        origin: "*",
+        origin: ["https://opendum.com", "http://localhost:3000", "http://127.0.0.1:3000"],
         methods: ["GET", "POST", "OPTIONS"],
-        allowHeaders: "*",
-        exposeHeaders: "*",
+        allowHeaders: ["content-type", "authorization"],
+        exposeHeaders: ["www-authenticate", "x-provider-account-id"],
+        credentials: true,
         maxAge: "86400",
       },
     });
