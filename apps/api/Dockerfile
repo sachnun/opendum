@@ -5,7 +5,7 @@ WORKDIR /app
 COPY apps/api/.output ./.output
 COPY packages/models/data ./packages/models/data
 COPY packages/models/generated ./packages/models/generated
-COPY CHECKS ./CHECKS
+COPY CHECKS /CHECKS
 
 ENV NODE_ENV=production
 ENV PORT=8000

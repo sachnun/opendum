@@ -32,8 +32,8 @@ jobs:
   deploy:
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     name: API Dokku
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
     environment:
       name: api
     env:
@@ -66,9 +66,6 @@ jobs:
 
       - name: Bundle api
         run: bun run --filter @opendum/api build
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
