@@ -91,10 +91,22 @@ jobs:
           set -euo pipefail
           install -m 600 /dev/null dokku_key
           echo "$DOKKU_SSH_PRIVATE_KEY" > dokku_key
+          set +e
           docker image save "$API_IMAGE" | gzip | ssh -i dokku_key \
             -o StrictHostKeyChecking=accept-new \
             -o UserKnownHostsFile="$RUNNER_TEMP/dokku_known_hosts" \
-            "dokku@$DOKKU_HOST" "git:load-image $DOKKU_APP $API_IMAGE"
+            "dokku@$DOKKU_HOST" "git:load-image $DOKKU_APP $API_IMAGE" 2>&1 | tee load-image.log
+          load_status=${PIPESTATUS[2]}
+          set -e
+          if grep -q "No changes detected" load-image.log; then
+            echo "Source already at this commit; rebuilding from the loaded image"
+            ssh -i dokku_key \
+              -o StrictHostKeyChecking=accept-new \
+              -o UserKnownHostsFile="$RUNNER_TEMP/dokku_known_hosts" \
+              "dokku@$DOKKU_HOST" "ps:rebuild $DOKKU_APP"
+          elif [ "$load_status" -ne 0 ]; then
+            exit "$load_status"
+          fi
 
       - name: Verify deployment health
         run: |
