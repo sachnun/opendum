@@ -1,10 +1,5 @@
-import { Effect } from "effect";
-import {
-  performanceGetAll,
-  performanceSet,
-  type PerformanceMetrics,
-} from "@opendum/database/queries/runtime";
-import { Cache, Duration, Result } from "effect";
+import { Cache, Duration, Effect, Result } from "effect";
+import { performanceGetAll, performanceSet } from "@opendum/database/queries/runtime";
 import { Safe } from "@opendum/api/proxy/helpers";
 
 export type ProviderPerformanceConfig = {

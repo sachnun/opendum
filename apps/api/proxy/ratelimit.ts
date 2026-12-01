@@ -53,7 +53,7 @@ const incrementInner = Effect.fnUntraced(function* (
     limits.map((limit) => ({ apiKeyId, target: rule.target, window: limit.window, seconds: limit.seconds }))
   );
 
-  for (const [index, limit] of limits.entries()) {
+  for (const limit of limits) {
     const current = currents.get(`${apiKeyId}:${rule.target}:${limit.window}`) ?? 0;
     if (current >= limit.limit) {
       const nowSeconds = yield* Effect.map(Effect.clockWith((clock) => clock.currentTimeMillis), (ms) =>

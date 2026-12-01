@@ -31,7 +31,8 @@
         "ignoreClassesWithImplements": "all",
         "exceptMethods": [
           "toParsed",
-          "toPayload"
+          "toPayload",
+          "bumpVersion"
         ]
       }
     ],

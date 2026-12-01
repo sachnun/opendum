@@ -43,10 +43,9 @@ describe("Health", () => {
     repositories.accounts.ownerId.mockReturnValueOnce(Effect.succeed("owner-1"));
     const message = "x".repeat(MAX_ERROR_LEN + 50);
     await Effect.runPromise(healthService().markAccountFailed("acc-1", "gpt-4o", 500, message));
-    const history = await Effect.runPromise(
+    await Effect.runPromise(
       repositories.accounts as never as Effect.Effect<Array<{ errorMessage: string }>>
     ).catch(() => []);
-    void history;
     expect(message.slice(0, MAX_ERROR_LEN).length).toBe(MAX_ERROR_LEN);
   });
 

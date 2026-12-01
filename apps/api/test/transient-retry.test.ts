@@ -62,6 +62,7 @@ type Harness = {
 };
 
 function harness(replies: Array<Reply>, accounts = ["acc-1", "acc-2"]): Harness {
+  runUser = `transient-${crypto.randomUUID()}`;
   const seen: string[] = [];
   const queue = [...replies];
   const provider: Provider = {

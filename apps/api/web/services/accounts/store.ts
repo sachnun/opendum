@@ -43,7 +43,7 @@ export class ErrorHistory {
       accountErrorList(accountId, Math.max(0, limit)),
       "Failed to read error history"
     );
-    return entries.map(ErrorHistory.toEntry);
+    return entries.map((entry) => ErrorHistory.toEntry(entry));
   });
 
   static readonly readMany = Effect.fn("accounts.readErrorHistories")(function* (
@@ -57,7 +57,7 @@ export class ErrorHistory {
     return Object.fromEntries(
       Object.entries(grouped).map(([accountId, entries]) => [
         accountId,
-        entries.map(ErrorHistory.toEntry),
+        entries.map((entry) => ErrorHistory.toEntry(entry)),
       ])
     );
   });

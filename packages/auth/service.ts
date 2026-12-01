@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import type { DatabaseFailure } from "@opendum/database";
 import type { Registry } from "@opendum/models/runtime";
 import { Policy } from "@opendum/auth/policy";
-import { Cache } from "@opendum/auth/cache";
+import { createCache } from "@opendum/auth/cache";
 import { Keys } from "@opendum/auth/keys";
 import { Availability } from "@opendum/auth/availability";
 import { CustomModels } from "@opendum/auth/custom-models";
@@ -36,7 +36,7 @@ export class AuthService {
     this.registry = registry;
     this.customProviders = customProviders;
     this.accessPolicy = new Policy(registry);
-    this.apiKeys = new Keys({ registry, keyCache: new Cache() });
+    this.apiKeys = new Keys({ registry, keyCache: createCache() });
     this.customModels = new CustomModels(registry, customProviders);
     this.avail = new Availability({
       registry,

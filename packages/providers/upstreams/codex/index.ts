@@ -212,6 +212,16 @@ export type CodexOptions = ProviderOptions & {
   onAccountId?: (accountId: string) => void;
 };
 
+async function applyQuota(accountId: string, headers: Headers): Promise<void> {
+  if (!accountId) return;
+  const snapshot = readQuota(headers);
+  if (!snapshot) return;
+  snapshot.status = "success";
+  snapshot.source = "headers";
+  snapshot.fetchedAt = Date.now();
+  await quotaSnapshotSet(accountId, snapshot, 15 * 60).pipe(Effect.ignore).pipe(Effect.runPromise);
+}
+
 export class CodexProvider extends OAuthProvider {
   readonly name = "codex";
   protected readonly refreshBufferMs = 5 * 60 * 1000;
@@ -322,7 +332,7 @@ export class CodexProvider extends OAuthProvider {
       });
       if (resp.status < 200 || resp.status >= 300) return resp;
       request.onResponseStart?.();
-      void this.applyQuota(account.id, resp.headers);
+      void applyQuota(account.id, resp.headers);
       if (request.stream && resp.body) {
         return new Response(sseStream(resp.body, modelName), {
           status: 200,
@@ -336,16 +346,6 @@ export class CodexProvider extends OAuthProvider {
       const text = yield* Effect.promise(() => resp.text());
       return Responses.json(200, fromResponses(text, modelName));
     });
-  }
-
-  private async applyQuota(accountId: string, headers: Headers): Promise<void> {
-    if (!accountId) return;
-    const snapshot = readQuota(headers);
-    if (!snapshot) return;
-    snapshot.status = "success";
-    snapshot.source = "headers";
-    snapshot.fetchedAt = Date.now();
-    await quotaSnapshotSet(accountId, snapshot, 15 * 60).pipe(Effect.ignore).pipe(Effect.runPromise);
   }
 
   private isModelAllowed(model: string): boolean {

@@ -28,31 +28,34 @@ export type Cached = {
   error?: string;
 };
 
-export class Cache {
-  get(keyHash: string): Effect.Effect<Cached | null> {
-    return tryAsync(async () => {
-      const value = await Effect.runPromise(validationCacheGet(keyHash));
-      return (value as Cached | null) ?? null;
-    }, null);
-  }
+export type Cache = {
+  get(keyHash: string): Effect.Effect<Cached | null>;
+  set(keyHash: string, value: Cached, ttlSeconds: number): Effect.Effect<void>;
+  touch(apiKeyId: string): Effect.Effect<void>;
+  invalidate(keyHash: string, apiKeyId: string): Effect.Effect<void>;
+};
 
-  set(keyHash: string, value: Cached, ttlSeconds: number): Effect.Effect<void> {
-    return ignore(() => Effect.runPromise(validationCacheSet(keyHash, value, ttlSeconds)));
-  }
-
-  touch(apiKeyId: string): Effect.Effect<void> {
-    if (!apiKeyId) return Effect.void;
-    return ignore(async () => {
-      const inserted = await Effect.runPromise(lastUsedPingInsert(apiKeyId, TOUCH_TTL));
-      if (!inserted) return;
-      await Effect.runPromise(touchLastUsed(apiKeyId));
-    });
-  }
-
-  invalidate(keyHash: string, apiKeyId: string): Effect.Effect<void> {
-    return ignore(async () => {
-      await Effect.runPromise(validationCacheDelete([keyHash]));
-      if (apiKeyId) await Effect.runPromise(lastUsedPingDelete([apiKeyId]));
-    });
-  }
+export function createCache(): Cache {
+  return {
+    get: (keyHash) =>
+      tryAsync(async () => {
+        const value = await Effect.runPromise(validationCacheGet(keyHash));
+        return (value as Cached | null) ?? null;
+      }, null),
+    set: (keyHash, value, ttlSeconds) =>
+      ignore(() => Effect.runPromise(validationCacheSet(keyHash, value, ttlSeconds))),
+    touch: (apiKeyId) => {
+      if (!apiKeyId) return Effect.void;
+      return ignore(async () => {
+        const inserted = await Effect.runPromise(lastUsedPingInsert(apiKeyId, TOUCH_TTL));
+        if (!inserted) return;
+        await Effect.runPromise(touchLastUsed(apiKeyId));
+      });
+    },
+    invalidate: (keyHash, apiKeyId) =>
+      ignore(async () => {
+        await Effect.runPromise(validationCacheDelete([keyHash]));
+        if (apiKeyId) await Effect.runPromise(lastUsedPingDelete([apiKeyId]));
+      }),
+  };
 }

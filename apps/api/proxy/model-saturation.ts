@@ -1,5 +1,5 @@
 import { Effect, Result } from "effect";
-import { saturationGet, saturationHold, saturationClear } from "@opendum/database/queries/runtime";
+import { saturationGet, saturationHold } from "@opendum/database/queries/runtime";
 import { Coerce, Safe } from "@opendum/api/proxy/helpers";
 
 const SATURATION_CODE = 14003;
@@ -52,12 +52,6 @@ export class ModelSaturation {
     this.random = options.random ?? Math.random;
   }
 
-  remaining(provider: string, model: string): Effect.Effect<number> {
-    return Effect.map(saturationGet(provider, model), (row) =>
-      row && row.remainingMs > 0 ? row.remainingMs : 0
-    );
-  }
-
   hold(provider: string, model: string): Effect.Effect<number> {
     return Effect.gen({ self: this }, function* () {
       const current = yield* saturationGet(provider, model);
@@ -70,8 +64,11 @@ export class ModelSaturation {
       return delayMs;
     });
   }
-
-  clear(provider: string, model: string): Effect.Effect<void> {
-    return saturationClear(provider, model);
-  }
 }
+
+export function saturationRemaining(provider: string, model: string): Effect.Effect<number> {
+  return Effect.map(saturationGet(provider, model), (row) =>
+    row && row.remainingMs > 0 ? row.remainingMs : 0
+  );
+}
+

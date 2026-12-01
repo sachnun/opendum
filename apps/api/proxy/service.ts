@@ -9,6 +9,7 @@ import {
   refreshFailuresIncrement,
   refreshLockAcquire,
   refreshLockRelease,
+  saturationClear,
 } from "@opendum/database/queries/runtime";
 import type { AuthResult, AuthService, ModelValidationResult } from "@opendum/auth";
 import {
@@ -60,6 +61,7 @@ import {
   SATURATION_MAX_RETRIES,
   MAX_WAIT_MS,
   isSaturated,
+  saturationRemaining,
   type ModelSaturationOptions,
 } from "@opendum/api/proxy/model-saturation";
 import { Rotation } from "@opendum/api/proxy/rotation";
@@ -722,7 +724,7 @@ export class ProxyService implements StreamRecorder {
 
         const requestStartMs = Date.now();
         let firstResponseMs = 0;
-        const gateMs = yield* this.saturation.remaining(account.provider, validation.model);
+        const gateMs = yield* saturationRemaining(account.provider, validation.model);
         if (gateMs > 0) {
           if (gateMs <= MAX_WAIT_MS) {
             yield* Metric.update(modelSaturationWaits, 1);
@@ -976,7 +978,7 @@ export class ProxyService implements StreamRecorder {
         }
 
         if (forced) this.health.bumpRequest(account.id);
-        yield* this.saturation.clear(account.provider, validation.model);
+        yield* saturationClear(account.provider, validation.model);
         return {
           account,
           response,

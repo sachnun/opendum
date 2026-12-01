@@ -7,7 +7,6 @@ import type { ProviderPerformance } from "@opendum/api/proxy/provider-performanc
 import { AccountAffinity, OWN_ACCOUNT_SCOPE, SHARED_ACCOUNT_SCOPE } from "@opendum/platform/account-affinity";
 import { Rotation } from "@opendum/api/proxy/rotation";
 import { fakes } from "@opendum/api/test/fakes";
-import { raise } from "@opendum/platform/raise";
 
 function memoryAffinity(): { affinity: AccountAffinity } {
   return { affinity: new AccountAffinity(["workbuddy"]) };

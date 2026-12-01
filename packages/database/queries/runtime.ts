@@ -23,10 +23,7 @@ import {
 type Executor = DbExecutor;
 
 function cleanup(name: string, run: () => Promise<unknown>): Effect.Effect<void> {
-  return tryDb(name, run).pipe(
-    Effect.asVoid,
-    Effect.catch(() => Effect.void)
-  );
+  return tryDb(name, run).pipe(Effect.asVoid, Effect.ignore);
 }
 
 export function cleanupExpired(database: Executor = db): Effect.Effect<void> {
@@ -102,7 +99,7 @@ export function cleanupExpiredSql(): Effect.Effect<void> {
 
 export type ValidationCacheRow = { value: unknown };
 
-export function validationCacheGet(keyHash: string, database: Executor = db): Effect.Effect<unknown | null> {
+export function validationCacheGet(keyHash: string, database: Executor = db): Effect.Effect<unknown> {
   return Effect.gen(function* () {
     const rows = yield* tryDb("runtime.validationGet", () =>
       database.select({ value: apiKeyValidationCache.value }).from(apiKeyValidationCache)
@@ -597,7 +594,7 @@ export function quotaSnapshotSet(accountId: string, snapshot: unknown, ttlSecond
   ).pipe(Effect.asVoid);
 }
 
-export function quotaSnapshotGet(accountId: string, database: Executor = db): Effect.Effect<unknown | null> {
+export function quotaSnapshotGet(accountId: string, database: Executor = db): Effect.Effect<unknown> {
   return Effect.gen(function* () {
     const rows = yield* tryDb("runtime.quotaSnapshotGet", () =>
       database.select({ snapshot: providerQuotaSnapshot.snapshot }).from(providerQuotaSnapshot)
