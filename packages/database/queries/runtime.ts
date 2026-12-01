@@ -23,7 +23,11 @@ import {
 type Executor = DbExecutor;
 
 function cleanup(name: string, run: () => Promise<unknown>): Effect.Effect<void> {
-  return tryDb(name, run).pipe(Effect.asVoid, Effect.ignore);
+  return tryDb(name, run).pipe(
+    Effect.asVoid,
+    Effect.tapError((error) => Effect.logWarning("runtime write failed").pipe(Effect.annotateLogs({ operation: name, error: error.message }))),
+    Effect.ignore
+  );
 }
 
 export function cleanupExpired(database: Executor = db): Effect.Effect<void> {
@@ -188,7 +192,10 @@ export function rateWindowIncrement(
         .limit(1)
     );
     return { allowed: false, current: blocked[0]?.count ?? params.limit };
-  }).pipe(Effect.catch(() => Effect.succeed(null)));
+  }).pipe(
+    Effect.tapError((error) => Effect.logWarning("runtime rate window failed").pipe(Effect.annotateLogs({ error: error.message }))),
+    Effect.catch(() => Effect.succeed(null))
+  );
 }
 
 export function rateWindowCurrents(
