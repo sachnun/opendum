@@ -19,16 +19,23 @@ type KeyRing = {
   loadedAt: number;
 };
 
+export type JwksSource = {
+  loadKeys: () => Promise<Array<{ id: string; publicKey: string; alg: string | null }>>;
+};
+
+const defaultSource: JwksSource = {
+  loadKeys: () => db.select({ id: jwks.id, publicKey: jwks.publicKey, alg: jwks.alg }).from(jwks),
+};
+
+
+
 function fresh(ring: KeyRing, now: number): boolean {
   return now - ring.loadedAt < CACHE_TTL_MS;
 }
 
-const readRing = Effect.fn("jwks.readRing")(function* () {
+const readRing = Effect.fn("jwks.readRing")(function* (source: JwksSource) {
   const rows = yield* Effect.tryPromise({
-    try: () =>
-      db
-        .select({ id: jwks.id, publicKey: jwks.publicKey, alg: jwks.alg })
-        .from(jwks),
+    try: () => source.loadKeys(),
     catch: (cause) => cause,
   });
 
@@ -45,11 +52,11 @@ const readRing = Effect.fn("jwks.readRing")(function* () {
   return { keys, loadedAt: Date.now() } satisfies KeyRing;
 });
 
-const keyRing = Effect.fn("jwks.keyRing")(function* () {
+const keyRing = Effect.fn("jwks.keyRing")(function* (source: JwksSource) {
   const cached = ringCache.get("jwks");
   if (cached && fresh(cached, Date.now())) return cached;
 
-  const next = yield* ringCache.load("jwks", () => Effect.runPromise(readRing()));
+  const next = yield* ringCache.load("jwks", () => Effect.runPromise(readRing(source)));
   return next;
 });
 
@@ -68,12 +75,13 @@ const kidOf = Effect.fn("jwks.kidOf")(function* (token: string) {
 
 const verify = Effect.fn("jwks.verify")(function* (
   token: string,
-  options: { issuer: string; audience: string }
+  options: { issuer: string; audience: string },
+  source: JwksSource
 ) {
   const kid = yield* kidOf(token);
   if (!kid) return null;
 
-  const current = yield* keyRing();
+  const current = yield* keyRing(source);
   const entry = current.keys.get(kid);
   if (!entry) {
     invalidateJwks();
@@ -95,10 +103,11 @@ const verify = Effect.fn("jwks.verify")(function* (
 
 export function verifyAccessToken(
   token: string,
-  options: { issuer: string; audience: string }
+  options: { issuer: string; audience: string },
+  source: JwksSource = defaultSource
 ): Promise<JWTPayload | null> {
   return Effect.runPromise(
-    verify(token, options).pipe(
+    verify(token, options, source).pipe(
       Effect.catch(() => Effect.succeed(null)),
       Effect.map((payload) => payload ?? null)
     )

@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { beforeEach, describe, expect, it } from "bun:test";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
-import * as database from "@opendum/database";
+import type { JwksSource } from "@opendum/api/web/lib/jwks";
 
 process.env.BETTER_AUTH_SECRET ??= "test-secret";
 
@@ -8,14 +8,7 @@ type Row = { id: string; publicKey: string; alg: string | null };
 
 const state: { rows: Row[] } = { rows: [] };
 
-await mock.module("@opendum/database", () => ({
-  ...database,
-  db: {
-    select: () => ({
-      from: async () => state.rows,
-    }),
-  },
-}));
+const source: JwksSource = { loadKeys: async () => state.rows };
 
 const { invalidateJwks, verifyAccessToken } = await import("@opendum/api/web/lib/jwks");
 
@@ -45,7 +38,7 @@ describe("access token verification", () => {
       .setExpirationTime("1h")
       .sign(pair.privateKey);
 
-    const payload = await verifyAccessToken(token, options);
+    const payload = await verifyAccessToken(token, options, source);
 
     expect(payload?.sub).toBe("user-1");
     expect(payload?.name).toBe("Ada");
@@ -64,7 +57,7 @@ describe("access token verification", () => {
       .setExpirationTime("1h")
       .sign(other.privateKey);
 
-    expect(await verifyAccessToken(token, options)).toBeNull();
+    expect(await verifyAccessToken(token, options, source)).toBeNull();
   });
 
   it("rejects a token with a mismatched audience", async () => {
@@ -79,6 +72,6 @@ describe("access token verification", () => {
       .setExpirationTime("1h")
       .sign(pair.privateKey);
 
-    expect(await verifyAccessToken(token, options)).toBeNull();
+    expect(await verifyAccessToken(token, options, source)).toBeNull();
   });
 });
