@@ -88,3 +88,7 @@ jobs:
 
       - name: Test api
         run: bun run --filter @opendum/api test
+
+      - name: Re-run flaky candidates in isolation
+        if: failure()
+        run: cd apps/api && bun test test/account-affinity.test.ts test/affinity-scope.test.ts test/rotation.test.ts test/service.test.ts
