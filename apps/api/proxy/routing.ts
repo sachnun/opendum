@@ -1,4 +1,4 @@
-import { preferSticky } from "@opendum/platform/redis";
+import { preferSticky } from "@opendum/platform/account-affinity";
 import type { ProviderAccount } from "@opendum/providers";
 import type { ProviderRoutingOptions } from "@opendum/api/proxy/provider-performance";
 import { isSynthetic, prioritizeAccounts } from "@opendum/api/proxy/service-helpers";

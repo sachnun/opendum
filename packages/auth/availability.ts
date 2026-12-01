@@ -1,7 +1,10 @@
 import { Effect } from "effect";
 import type { DatabaseFailure } from "@opendum/database";
 import type { Registry } from "@opendum/models/runtime";
-import { disabledKey, type OpendumRedis } from "@opendum/platform/redis";
+import {
+  disabledModelsCacheGet,
+  disabledModelsCacheSet,
+} from "@opendum/database/queries/runtime";
 import { ignore, tryAsync } from "@opendum/platform/best-effort";
 import {
   activeTiers,
@@ -31,27 +34,37 @@ const defaultQueries: Queries = {
   listSharedAccounts,
 };
 
+export type DisabledCache = {
+  get: (userId: string) => Promise<string[] | null>;
+  set: (userId: string, models: string[]) => Promise<void>;
+};
+
+const defaultDisabledCache: DisabledCache = {
+  get: (userId) => Effect.runPromise(disabledModelsCacheGet(userId)),
+  set: (userId, models) => Effect.runPromise(disabledModelsCacheSet(userId, models, DISABLED_TTL)),
+};
+
 export type Options = {
   registry: Registry;
-  redis: OpendumRedis;
   customModels: CustomModels;
   accessPolicy: Policy;
   queries?: Queries;
+  disabledCache?: DisabledCache;
 };
 
 export class Availability {
   private readonly registry: Registry;
-  private readonly redis: OpendumRedis;
   private readonly customModels: CustomModels;
   private readonly accessPolicy: Policy;
   private readonly queries: Queries;
+  private readonly disabledCache: DisabledCache;
 
   constructor(options: Options) {
     this.registry = options.registry;
-    this.redis = options.redis;
     this.customModels = options.customModels;
     this.accessPolicy = options.accessPolicy;
     this.queries = options.queries ?? defaultQueries;
+    this.disabledCache = options.disabledCache ?? defaultDisabledCache;
   }
 
   disabledModels(userId: string): Effect.Effect<Set<string>, DatabaseFailure> {
@@ -211,20 +224,13 @@ export class Availability {
 
   private cachedDisabled(userId: string): Effect.Effect<string[] | null> {
     return tryAsync(async () => {
-      const raw = await this.redis.get(disabledKey(userId));
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { models?: string[] };
-      return disabledList(this.registry, parsed.models ?? []);
+      const cached = await this.disabledCache.get(userId);
+      if (!cached) return null;
+      return disabledList(this.registry, cached);
     }, null);
   }
 
   private setDisabled(userId: string, models: string[]): Effect.Effect<void> {
-    return ignore(() =>
-      this.redis.set(
-        disabledKey(userId),
-        JSON.stringify({ models: disabledList(this.registry, models) }),
-        { EX: DISABLED_TTL }
-      )
-    );
+    return ignore(() => this.disabledCache.set(userId, disabledList(this.registry, models)));
   }
 }

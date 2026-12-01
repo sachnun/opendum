@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import type { DatabaseFailure } from "@opendum/database";
 import type { CustomPort, HealthPort, AccountPort } from "@opendum/api/proxy/repositories";
-import { OWN_ACCOUNT_SCOPE, SHARED_ACCOUNT_SCOPE, type AccountAffinity } from "@opendum/platform/redis";
+import { OWN_ACCOUNT_SCOPE, SHARED_ACCOUNT_SCOPE, type AccountAffinity } from "@opendum/platform/account-affinity";
 import type { AuthResult, ModelValidationResult } from "@opendum/auth";
 import type { ProviderAccount, ProviderRegistry } from "@opendum/providers";
 import type { Registry } from "@opendum/models/runtime";

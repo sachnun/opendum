@@ -3,61 +3,17 @@ import type { AuthResult, AuthService, ModelValidationResult } from "@opendum/au
 import { Effect } from "effect";
 import type { Provider, ProviderRegistry } from "@opendum/providers";
 import type { Registry } from "@opendum/models/runtime";
-import type { OpendumRedis } from "@opendum/platform/redis";
 import { ProxyService } from "@opendum/api/proxy/service";
 import { Chat } from "@opendum/api/proxy/endpoints";
 import { ModelSaturation, isSaturated } from "@opendum/api/proxy/model-saturation";
 import { fakes } from "@opendum/api/test/fakes";
 
-function memoryRedis(): OpendumRedis {
-  const store = new Map<string, string>();
-  const expiries = new Map<string, number>();
-  const alive = (key: string): boolean => {
-    const until = expiries.get(key);
-    if (until === undefined) return true;
-    if (until > Date.now()) return true;
-    store.delete(key);
-    expiries.delete(key);
-    return false;
-  };
-  return {
-    get: async (key: string) => (alive(key) ? store.get(key) ?? null : null),
-    set: async (key: string, value: string, options?: { EX?: number; PX?: number }) => {
-      store.set(key, value);
-      if (options?.PX) expiries.set(key, Date.now() + options.PX);
-      else if (options?.EX) expiries.set(key, Date.now() + options.EX * 1000);
-      else expiries.delete(key);
-      return "OK";
-    },
-    del: async (keys: string | string[]) => {
-      const list = Array.isArray(keys) ? keys : [keys];
-      let removed = 0;
-      for (const key of list) {
-        if (store.delete(key)) removed += 1;
-        expiries.delete(key);
-      }
-      return removed;
-    },
-    incr: async (key: string) => {
-      const next = Number(store.get(key) ?? "0") + 1;
-      store.set(key, String(next));
-      return next;
-    },
-    expire: async () => true,
-    pTTL: async (key: string) => {
-      if (!alive(key)) return -2;
-      const until = expiries.get(key);
-      return until === undefined ? -1 : Math.max(1, until - Date.now());
-    },
-    zAdd: async () => 1,
-    zRemRangeByRank: async () => 0,
-  } as unknown as OpendumRedis;
-}
+let runUser = "";
 
 function validAuth(): AuthResult {
   return {
     valid: true,
-    userId: "user-1",
+    userId: runUser,
     apiKeyId: "key-1",
     modelAccessMode: "all",
     modelAccessList: [],
@@ -100,6 +56,7 @@ type Harness = {
 type Reply = number | { status: number; body: string };
 
 function harness(statuses: Reply[]): Harness {
+  runUser = `saturation-${crypto.randomUUID()}`;
   const seen: string[] = [];
   const queue = [...statuses];
   const provider: Provider = {
@@ -147,7 +104,7 @@ function harness(statuses: Reply[]): Harness {
     Effect.succeed([
       {
         id: "acc-1",
-        userId: "user-1",
+        userId: runUser,
         provider: "workbuddy",
         accountId: "uid-1",
         status: "active",
@@ -158,7 +115,7 @@ function harness(statuses: Reply[]): Harness {
       },
       {
         id: "acc-2",
-        userId: "user-1",
+        userId: runUser,
         provider: "workbuddy",
         accountId: "uid-2",
         status: "active",
@@ -173,7 +130,6 @@ function harness(statuses: Reply[]): Harness {
   const service = new ProxyService({
     database: {} as never,
     repositories,
-    redis: memoryRedis(),
     models,
     auth,
     providers,
@@ -258,22 +214,24 @@ describe("model saturation handling", () => {
 
 describe("ModelSaturation", () => {
   it("grows the cooldown and clears it after a success", async () => {
-    const saturation = new ModelSaturation(memoryRedis(), { baseDelayMs: 100, random: () => 0 });
-    const first = await Effect.runPromise(saturation.hold("workbuddy", "deepseek-v4.1-flash"));
-    const second = await Effect.runPromise(saturation.hold("workbuddy", "deepseek-v4.1-flash"));
+    const model = `sat-${crypto.randomUUID()}`;
+    const saturation = new ModelSaturation({ baseDelayMs: 100, random: () => 0 });
+    const first = await Effect.runPromise(saturation.hold("workbuddy", model));
+    const second = await Effect.runPromise(saturation.hold("workbuddy", model));
     expect(first).toBe(100);
     expect(second).toBe(200);
-    const remaining = await Effect.runPromise(saturation.remaining("workbuddy", "deepseek-v4.1-flash"));
+    const remaining = await Effect.runPromise(saturation.remaining("workbuddy", model));
     expect(remaining).toBeGreaterThan(0);
-    await Effect.runPromise(saturation.clear("workbuddy", "deepseek-v4.1-flash"));
-    expect(await Effect.runPromise(saturation.remaining("workbuddy", "deepseek-v4.1-flash"))).toBe(0);
+    await Effect.runPromise(saturation.clear("workbuddy", model));
+    expect(await Effect.runPromise(saturation.remaining("workbuddy", model))).toBe(0);
   });
 
   it("keeps cooldowns separate per provider and model", async () => {
-    const saturation = new ModelSaturation(memoryRedis(), { baseDelayMs: 5000, random: () => 0 });
-    await Effect.runPromise(saturation.hold("workbuddy", "model-a"));
-    expect(await Effect.runPromise(saturation.remaining("workbuddy", "model-a"))).toBeGreaterThan(0);
-    expect(await Effect.runPromise(saturation.remaining("workbuddy", "model-b"))).toBe(0);
-    expect(await Effect.runPromise(saturation.remaining("opencode", "model-a"))).toBe(0);
+    const model = `sep-${crypto.randomUUID()}`;
+    const saturation = new ModelSaturation({ baseDelayMs: 5000, random: () => 0 });
+    await Effect.runPromise(saturation.hold("workbuddy", model));
+    expect(await Effect.runPromise(saturation.remaining("workbuddy", model))).toBeGreaterThan(0);
+    expect(await Effect.runPromise(saturation.remaining("workbuddy", `other-${model}`))).toBe(0);
+    expect(await Effect.runPromise(saturation.remaining("opencode", model))).toBe(0);
   });
 });

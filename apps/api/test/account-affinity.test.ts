@@ -3,31 +3,17 @@ import type { AuthResult, AuthService, ModelValidationResult } from "@opendum/au
 import { Effect } from "effect";
 import type { Provider, ProviderRegistry } from "@opendum/providers";
 import type { Registry } from "@opendum/models/runtime";
-import { AccountAffinity, type OpendumRedis } from "@opendum/platform/redis";
+import { AccountAffinity } from "@opendum/platform/account-affinity";
 import { ProxyService } from "@opendum/api/proxy/service";
 import { Chat } from "@opendum/api/proxy/endpoints";
 import { fakes } from "@opendum/api/test/fakes";
 
-function memoryRedis(): OpendumRedis {
-  const store = new Map<string, string>();
-  return {
-    get: async (key: string) => store.get(key) ?? null,
-    set: async (key: string, value: string) => {
-      store.set(key, value);
-      return "OK";
-    },
-    del: async (key: string) => (store.delete(key) ? 1 : 0),
-    zAdd: async () => 1,
-    zRemRangeByRank: async () => 0,
-    expire: async () => true,
-    keys: async () => [...store.keys()],
-  } as unknown as OpendumRedis;
-}
+let runUser = "";
 
 function validAuth(): AuthResult {
   return {
     valid: true,
-    userId: "user-1",
+    userId: runUser,
     apiKeyId: "key-1",
     modelAccessMode: "all",
     modelAccessList: [],
@@ -55,7 +41,7 @@ function validModel(): ModelValidationResult {
 function accountRow(id: string) {
   return {
     id,
-    userId: "user-1",
+    userId: runUser,
     provider: "workbuddy",
     accountId: `uid-${id}`,
     status: "active",
@@ -72,6 +58,7 @@ type Harness = {
 };
 
 function harness(): Harness {
+  runUser = `stickiness-${crypto.randomUUID()}`;
   const seen: string[] = [];
   const provider: Provider = {
     name: "workbuddy",
@@ -125,7 +112,6 @@ function harness(): Harness {
   const service = new ProxyService({
     database: {} as never,
     repositories,
-    redis: memoryRedis(),
     models,
     auth,
     providers,
@@ -185,18 +171,19 @@ describe("account stickiness across requests", () => {
 
 describe("AccountAffinity primary account", () => {
   it("stores and looks up the pinned account per user", async () => {
-    const affinity = new AccountAffinity(memoryRedis(), ["workbuddy"]);
-    expect(await Effect.runPromise(affinity.lookup("user-1"))).toBe("");
-    await Effect.runPromise(affinity.store("user-1", "acc-9"));
-    expect(await Effect.runPromise(affinity.lookup("user-1"))).toBe("acc-9");
-    expect(await Effect.runPromise(affinity.lookup("user-2"))).toBe("");
+    const affinity = new AccountAffinity(["workbuddy"]);
+    const user = `affinity-user-${crypto.randomUUID()}`;
+    expect(await Effect.runPromise(affinity.lookup(user))).toBe("");
+    await Effect.runPromise(affinity.store(user, "acc-9"));
+    expect(await Effect.runPromise(affinity.lookup(user))).toBe("acc-9");
+    expect(await Effect.runPromise(affinity.lookup(`${user}-other`))).toBe("");
   });
 
   it("ignores blank users and accounts", async () => {
-    const affinity = new AccountAffinity(memoryRedis(), ["workbuddy"]);
+    const affinity = new AccountAffinity(["workbuddy"]);
     await Effect.runPromise(affinity.store("  ", "acc-9"));
     expect(await Effect.runPromise(affinity.lookup("  "))).toBe("");
-    await Effect.runPromise(affinity.store("user-1", "  "));
-    expect(await Effect.runPromise(affinity.lookup("user-1"))).toBe("");
+    await Effect.runPromise(affinity.store("user-blank", "  "));
+    expect(await Effect.runPromise(affinity.lookup("user-blank"))).toBe("");
   });
 });

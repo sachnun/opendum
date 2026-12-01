@@ -3,15 +3,16 @@ import type { AuthResult, AuthService, ModelValidationResult } from "@opendum/au
 import { Effect } from "effect";
 import type { Provider, ProviderFailure, ProviderRegistry } from "@opendum/providers";
 import type { Registry } from "@opendum/models/runtime";
-import type { OpendumRedis } from "@opendum/platform/redis";
 import { ProxyService } from "@opendum/api/proxy/service";
 import { Chat } from "@opendum/api/proxy/endpoints";
 import { fakes } from "@opendum/api/test/fakes";
 
+let runUser = "";
+
 function validAuth(): AuthResult {
   return {
     valid: true,
-    userId: "user-1",
+    userId: runUser,
     apiKeyId: "key-1",
     modelAccessMode: "all",
     modelAccessList: [],
@@ -39,7 +40,7 @@ function validModel(): ModelValidationResult {
 function accountRow(id: string) {
   return {
     id,
-    userId: "user-1",
+    userId: runUser,
     provider: "workbuddy",
     accountId: `uid-${id}`,
     status: "active",
@@ -50,22 +51,11 @@ function accountRow(id: string) {
   };
 }
 
-function fakeRedis(): OpendumRedis {
-  return {
-    get: async () => null,
-    set: async () => "OK",
-    del: async () => 1,
-    zAdd: async () => 1,
-    zRemRangeByRank: async () => 0,
-    expire: async () => true,
-    keys: async () => [],
-  } as unknown as OpendumRedis;
-}
-
 function harness(options: {
   streamTimeoutMs: number;
   request: (accountId: string) => Effect.Effect<Response, ProviderFailure>;
 }) {
+  runUser = `stream-timeout-${crypto.randomUUID()}`;
   const seen: string[] = [];
   const provider: Provider = {
     name: "workbuddy",
@@ -109,7 +99,6 @@ function harness(options: {
   const service = new ProxyService({
     database: {} as never,
     repositories,
-    redis: fakeRedis(),
     models,
     auth,
     providers,

@@ -1,5 +1,5 @@
 import { Effect, Result } from "effect";
-import type { OpendumRedis } from "@opendum/platform/redis";
+import { quotaSnapshotSet } from "@opendum/database/queries/runtime";
 import { Value, Payload, Responses, JSONText } from "@opendum/providers/helpers";
 import { Jwt, ModelName } from "@opendum/providers/identity";
 import { Collector } from "@opendum/providers/transform/collector";
@@ -209,14 +209,12 @@ function readQuota(headers: Headers): Json | null {
 }
 
 export type CodexOptions = ProviderOptions & {
-  redis?: OpendumRedis | null;
   onAccountId?: (accountId: string) => void;
 };
 
 export class CodexProvider extends OAuthProvider {
   readonly name = "codex";
   protected readonly refreshBufferMs = 5 * 60 * 1000;
-  private readonly redis: OpendumRedis | null;
   private readonly onAccountId: ((accountId: string) => void) | undefined;
   private readonly oauth: OAuth;
 
@@ -263,7 +261,6 @@ export class CodexProvider extends OAuthProvider {
         });
       },
     });
-    this.redis = options.redis ?? null;
     this.onAccountId = options.onAccountId;
   }
 
@@ -342,15 +339,13 @@ export class CodexProvider extends OAuthProvider {
   }
 
   private async applyQuota(accountId: string, headers: Headers): Promise<void> {
-    if (!this.redis || !accountId) return;
+    if (!accountId) return;
     const snapshot = readQuota(headers);
     if (!snapshot) return;
     snapshot.status = "success";
     snapshot.source = "headers";
     snapshot.fetchedAt = Date.now();
-    await this.redis
-      .set(`opendum:quota:codex:snapshot:${accountId}`, JSON.stringify(snapshot), { EX: 15 * 60 })
-      .catch(() => undefined);
+    await quotaSnapshotSet(accountId, snapshot, 15 * 60).pipe(Effect.ignore).pipe(Effect.runPromise);
   }
 
   private isModelAllowed(model: string): boolean {

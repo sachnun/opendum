@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import { Effect } from "effect";
-import type { OpendumRedis } from "@opendum/platform/redis";
 import type { ProviderAccount } from "@opendum/providers";
 import {
   DEFAULT_CONFIG,
@@ -96,39 +95,25 @@ describe("prioritizeAccounts with performance routing", () => {
   });
 });
 
-function hashRedis(): OpendumRedis {
-  const hashes = new Map<string, Map<string, string>>();
-  return {
-    hGet: async (key: string, field: string) => hashes.get(key)?.get(field) ?? null,
-    hSet: async (key: string, field: string, value: string) => {
-      const hash = hashes.get(key) ?? new Map<string, string>();
-      hash.set(field, value);
-      hashes.set(key, hash);
-      return 1;
-    },
-    hGetAll: async (key: string) => Object.fromEntries(hashes.get(key) ?? new Map()),
-    expire: async () => true,
-  } as unknown as OpendumRedis;
-}
-
 describe("ProviderPerformance store", () => {
   it("records samples and exposes scores for a model", async () => {
-    const store = new ProviderPerformance(hashRedis(), { ...config, cacheTtlSeconds: 0 });
+    const model = `perf-${crypto.randomUUID()}`;
+    const store = new ProviderPerformance({ ...config, cacheTtlSeconds: 0 });
     await Effect.runPromise(
-      store.record({ provider: "fast", model: "gpt-4o", ttftMs: 200, outputTokens: 500, durationMs: 1200 })
+      store.record({ provider: "fast", model, ttftMs: 200, outputTokens: 500, durationMs: 1200 })
     );
     await Effect.runPromise(
-      store.record({ provider: "slow", model: "gpt-4o", ttftMs: 2000, outputTokens: 50, durationMs: 3000 })
+      store.record({ provider: "slow", model, ttftMs: 2000, outputTokens: 50, durationMs: 3000 })
     );
 
-    const result = await Effect.runPromise(store.scoresForModel("gpt-4o"));
+    const result = await Effect.runPromise(store.scoresForModel(model));
     expect(result.size).toBe(2);
     expect((result.get("fast")?.score ?? Infinity) < (result.get("slow")?.score ?? Infinity)).toBeTruthy();
     expect(result.get("fast")?.tokenRate).toBe(500);
   });
 
   it("returns an empty map when there is nothing recorded", async () => {
-    const store = new ProviderPerformance(hashRedis(), config);
-    expect((await Effect.runPromise(store.scoresForModel("missing"))).size).toBe(0);
+    const store = new ProviderPerformance(config);
+    expect((await Effect.runPromise(store.scoresForModel(`missing-${crypto.randomUUID()}`))).size).toBe(0);
   });
 });

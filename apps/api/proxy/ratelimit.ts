@@ -1,9 +1,7 @@
-import { Duration, Effect, Schedule } from "effect";
+import { Effect } from "effect";
 import type { RateLimitRule } from "@opendum/auth";
 import type { Registry } from "@opendum/models/runtime";
-import type { OpendumRedis } from "@opendum/platform/redis";
-
-const LIMIT_PREFIX = "opendum:api-key-rl";
+import { rateWindowIncrement, rateWindowCurrents } from "@opendum/database/queries/runtime";
 
 export type RateLimitResult = {
   allowed: boolean;
@@ -23,32 +21,19 @@ const ALLOWED_RESULT: RateLimitResult = {
   current: 0,
 };
 
-const REDIS_RETRY = Schedule.exponential(Duration.millis(20)).pipe(
-  Schedule.jittered,
-  Schedule.upTo({ times: 2 })
-);
-
-function redisCall<A>(run: () => Promise<A>): Effect.Effect<A, unknown> {
-  return Effect.tryPromise({ try: run, catch: (cause) => cause }).pipe(
-    Effect.retry({ schedule: REDIS_RETRY })
-  );
-}
-
 export const checkAndIncrement = Effect.fn("ratelimit.checkAndIncrement")(function* (
-  redis: OpendumRedis,
   registry: Registry,
   apiKeyId: string,
   model: string,
   alias: string,
   rules: RateLimitRule[]
 ) {
-  return yield* incrementInner(redis, registry, apiKeyId, model, alias, rules).pipe(
+  return yield* incrementInner(registry, apiKeyId, model, alias, rules).pipe(
     Effect.catchCause(() => Effect.succeed(ALLOWED_RESULT))
   );
 });
 
 const incrementInner = Effect.fnUntraced(function* (
-  redis: OpendumRedis,
   registry: Registry,
   apiKeyId: string,
   model: string,
@@ -64,17 +49,16 @@ const incrementInner = Effect.fnUntraced(function* (
   if (rule.perDay != null) limits.push({ window: "day", limit: rule.perDay, label: "day", seconds: 86400 });
   if (limits.length === 0) return ALLOWED_RESULT;
 
-  const keys = limits.map((limit) => windowKey(apiKeyId, rule.target, limit.window, limit.seconds));
-  const nowSeconds = yield* Effect.map(Effect.clockWith((clock) => clock.currentTimeMillis), (ms) =>
-    Math.floor(ms / 1000)
+  const currents = yield* rateWindowCurrents(
+    limits.map((limit) => ({ apiKeyId, target: rule.target, window: limit.window, seconds: limit.seconds }))
   );
 
   for (const [index, limit] of limits.entries()) {
-    const key = keys[index];
-    if (key === undefined) continue;
-    const raw = yield* redisCall(() => redis.get(key));
-    const current = Number.parseInt(raw ?? "0", 10) || 0;
+    const current = currents.get(`${apiKeyId}:${rule.target}:${limit.window}`) ?? 0;
     if (current >= limit.limit) {
+      const nowSeconds = yield* Effect.map(Effect.clockWith((clock) => clock.currentTimeMillis), (ms) =>
+        Math.floor(ms / 1000)
+      );
       const bucket = windowBucket(limit.seconds, nowSeconds);
       const retryAfter = Math.max(1, Math.trunc(bucket + limit.seconds - nowSeconds));
       return {
@@ -87,11 +71,29 @@ const incrementInner = Effect.fnUntraced(function* (
     }
   }
 
-  for (const [index, limit] of limits.entries()) {
-    const key = keys[index];
-    if (key === undefined) continue;
-    const count = yield* redisCall(() => redis.incr(key));
-    if (count === 1) yield* redisCall(() => redis.expire(key, limit.seconds + 1));
+  for (const limit of limits) {
+    const outcome = yield* rateWindowIncrement({
+      apiKeyId,
+      target: rule.target,
+      window: limit.window,
+      limit: limit.limit,
+      seconds: limit.seconds,
+    });
+    if (outcome === null) return ALLOWED_RESULT;
+    if (!outcome.allowed) {
+      const nowSeconds = yield* Effect.map(Effect.clockWith((clock) => clock.currentTimeMillis), (ms) =>
+        Math.floor(ms / 1000)
+      );
+      const bucket = windowBucket(limit.seconds, nowSeconds);
+      const retryAfter = Math.max(1, Math.trunc(bucket + limit.seconds - nowSeconds));
+      return {
+        allowed: false,
+        retryAfterSeconds: retryAfter,
+        exceededWindow: limit.label,
+        limit: limit.limit,
+        current: outcome.current,
+      } satisfies RateLimitResult;
+    }
   }
   return ALLOWED_RESULT;
 });
@@ -114,16 +116,6 @@ export function matchRule(
     }
   }
   return null;
-}
-
-export function windowKey(
-  apiKeyId: string,
-  target: string,
-  window: string,
-  windowSeconds: number,
-  nowSeconds = Math.floor(Date.now() / 1000)
-): string {
-  return `${LIMIT_PREFIX}:${apiKeyId}:${target}:${window}:${windowBucket(windowSeconds, nowSeconds)}`;
 }
 
 export function windowBucket(windowSeconds: number, nowSeconds = Math.floor(Date.now() / 1000)): number {

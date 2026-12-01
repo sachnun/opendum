@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { AccountAffinity } from "@opendum/platform/redis";
+import type { AccountAffinity } from "@opendum/platform/account-affinity";
 import type { ProviderAccount, ProviderRegistry } from "@opendum/providers";
 import type { Registry } from "@opendum/models/runtime";
 import type { Health } from "@opendum/api/proxy/health";

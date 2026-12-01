@@ -1,5 +1,8 @@
 import { Duration, Effect, Result } from "effect";
-import type { OpendumRedis } from "@opendum/platform/redis";
+import {
+  signatureGet,
+  signatureSet,
+} from "@opendum/database/queries/runtime";
 
 import { Value, Payload, Ids, Responses } from "@opendum/providers/helpers";
 import {
@@ -42,7 +45,6 @@ const OAUTH_TOKEN_ENDPOINT = ANTIGRAVITY_TOKEN_ENDPOINT;
 const REFRESH_BUFFER_MS = 60 * 60 * 1000;
 const MIN_THINKING_BUDGET = 1024;
 const MAX_OUTPUT_TOKENS = 64000;
-const SIGNATURE_PREFIX = "opendum:thought-signature";
 const SIGNATURE_TTL_SECONDS = 24 * 60 * 60;
 const SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator";
 const CLAUDE_BETA_HEADER = "interleaved-thinking-2025-05-14";
@@ -72,7 +74,6 @@ function normalizeLevel(model: string, level: string): string {
 export class AntigravityProvider extends OAuthProvider {
   readonly name = "antigravity";
   protected readonly refreshBufferMs = REFRESH_BUFFER_MS;
-  private readonly redis: OpendumRedis | null;
   private readonly oauth: OAuth;
   private readonly persistAccountInfo:
     | ((accountId: string, info: { projectId: string; tier: string; email: string }) => void)
@@ -131,7 +132,6 @@ export class AntigravityProvider extends OAuthProvider {
         });
       },
     });
-    this.redis = options.redis ?? null;
     this.persistAccountInfo = options.persistAccountInfo;
   }
 
@@ -678,13 +678,6 @@ export class AntigravityProvider extends OAuthProvider {
     return this.configString(model, "signature_family") || this.configString(model, "transform");
   }
 
-  private signatureCacheKey(model: string, sessionId: string, key: string): string {
-    const hash = new Bun.CryptoHasher("sha256")
-      .update(`${this.signatureFamily(model)}:${sessionId}:${key}`)
-      .digest("hex");
-    return `${SIGNATURE_PREFIX}:${hash}`;
-  }
-
   private static thoughtKey(thoughtText: string): string {
     return `thought:${thoughtText.trim()}`;
   }
@@ -694,20 +687,20 @@ export class AntigravityProvider extends OAuthProvider {
   }
 
   async getCachedSignature(model: string, sessionId: string, key: string): Promise<string> {
-    if (!this.redis || !sessionId || !key) return "";
-    const raw = await this.redis.get(this.signatureCacheKey(model, sessionId, key)).catch(() => null);
-    if (!raw) return "";
-    const cached = Value.parseJson(raw) as Json;
-    return Value.string(cached?.signature);
+    if (!sessionId || !key) return "";
+    const cached = await signatureGet(this.signatureFamily(model), sessionId, key).pipe(
+      Effect.orElseSucceed(() => null),
+      Effect.runPromise
+    );
+    return cached ?? "";
   }
 
   async cacheSignature(model: string, sessionId: string, key: string, signature: string): Promise<void> {
-    if (!this.redis || !sessionId || !key || !signature.trim()) return;
-    await this.redis
-      .set(this.signatureCacheKey(model, sessionId, key), JSON.stringify({ signature }), {
-        EX: SIGNATURE_TTL_SECONDS,
-      })
-      .catch(() => undefined);
+    if (!sessionId || !key || !signature.trim()) return;
+    await signatureSet(this.signatureFamily(model), sessionId, key, signature, SIGNATURE_TTL_SECONDS).pipe(
+      Effect.ignore,
+      Effect.runPromise
+    );
   }
 
   async cacheSignatures(response: Json, model: string, sessionId: string): Promise<void> {

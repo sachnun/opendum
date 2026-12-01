@@ -1,26 +1,21 @@
 import { describe, expect, it } from "bun:test";
 import { Effect, Exit } from "effect";
 
-import { FallbackPolicy, NoFallbackState, RedisFallbackRouter } from "@opendum/providers/fallback";
+import { FallbackPolicy, NoFallbackState, PostgresFallbackRouter } from "@opendum/providers/fallback";
 import { ProviderFallbackFailure } from "@opendum/providers/errors";
 import { RequestFailure, Retry } from "@opendum/providers/http";
 
 describe("fallback router", () => {
   it("keeps a best effort sticky check failure on the success channel", async () => {
-    const router = new RedisFallbackRouter({
-      exists: () => Effect.fail(new Error("redis down")),
-    } as never);
-    const sticky = await Effect.runPromise(router.sticky("openrouter"));
+    const router = new PostgresFallbackRouter();
+    const sticky = await Effect.runPromise(router.sticky(""));
     expect(sticky).toBe(false);
   });
 
   it("swallows strike and clear failures", async () => {
-    const router = new RedisFallbackRouter({
-      incr: () => Effect.fail(new Error("redis down")),
-      del: () => Effect.fail(new Error("redis down")),
-    } as never);
-    await Effect.runPromise(router.recordStrike("openrouter"));
-    await Effect.runPromise(router.clear("openrouter"));
+    const router = new PostgresFallbackRouter();
+    await Effect.runPromise(router.recordStrike(""));
+    await Effect.runPromise(router.clear(""));
   });
 
   it("falls back to the secondary endpoint on a 429", async () => {

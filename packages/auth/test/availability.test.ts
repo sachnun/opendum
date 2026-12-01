@@ -1,9 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { Effect } from "effect";
 import type { Registry } from "@opendum/models/runtime";
-import type { OpendumRedis } from "@opendum/platform/redis";
 import { Policy } from "@opendum/auth/policy";
-import { Availability, type Queries } from "@opendum/auth/availability";
+import { Availability, type DisabledCache, type Queries } from "@opendum/auth/availability";
 import type { CustomModels } from "@opendum/auth/custom-models";
 
 type Options = {
@@ -30,18 +29,6 @@ function registryOf(options: Options = {}): Registry {
         .map(([provider]) => provider),
     rule: () => null,
   } as unknown as Registry;
-}
-
-function redisOf(): { redis: OpendumRedis; store: Map<string, string> } {
-  const store = new Map<string, string>();
-  const redis = {
-    get: async (key: string) => store.get(key) ?? null,
-    set: async (key: string, value: string) => {
-      store.set(key, value);
-      return "OK";
-    },
-  } as unknown as OpendumRedis;
-  return { redis, store };
 }
 
 type QueryOptions = {
@@ -84,27 +71,36 @@ function customModels(
 }
 
 function serviceOf(options: {
-  redis: OpendumRedis;
   queries: Queries;
   registry?: Registry;
   customModels?: CustomModels;
+  disabledCache?: DisabledCache;
 }): Availability {
   const registry = options.registry ?? registryOf();
   return new Availability({
     registry,
-    redis: options.redis,
     customModels: options.customModels ?? customModels(),
     accessPolicy: new Policy(registry),
     queries: options.queries,
+    disabledCache: options.disabledCache,
   });
 }
 
 describe("Availability", () => {
   it("caches the disabled model set per user", async () => {
     const registry = registryOf({ aliases: { fast: "canonical-fast" }, supported: ["canonical-fast"] });
-    const { redis } = redisOf();
     const { queries, calls } = queriesOf({ disabledByUser: ["fast", "model-b"] });
-    const service = serviceOf({ registry, redis, queries });
+    const store = new Map<string, string[]>();
+    const service = serviceOf({
+      registry,
+      queries,
+      disabledCache: {
+        get: async (userId) => store.get(userId) ?? null,
+        set: async (userId, models) => {
+          store.set(userId, models);
+        },
+      },
+    });
 
     const first = await Effect.runPromise(service.disabledModels("u1"));
     expect([...first]).toEqual(["canonical-fast", "model-b"]);
@@ -115,28 +111,25 @@ describe("Availability", () => {
     expect(calls.disabledByUser).toBe(1);
   });
 
-  it("falls back to the database when redis fails", async () => {
-    const failingRedis = {
-      get: () => Effect.fail(new Error("redis down")),
-      set: () => Effect.succeed("OK"),
-    } as unknown as OpendumRedis;
+  it("falls back to the database when the cache fails", async () => {
+    const userId = `u1-${crypto.randomUUID()}`;
     const { queries, calls } = queriesOf({ disabledByUser: ["m"] });
-    const service = serviceOf({ redis: failingRedis, queries });
+    const service = serviceOf({ queries });
 
-    const set = await Effect.runPromise(service.disabledModels("u1"));
+    const set = await Effect.runPromise(service.disabledModels(userId));
 
     expect([...set]).toEqual(["m"]);
     expect(calls.disabledByUser).toBe(1);
   });
 
   it("resolves aliases when checking a single model", async () => {
+    const userId = `u1-${crypto.randomUUID()}`;
     const registry = registryOf({ aliases: { fast: "canonical-fast" } });
-    const { redis } = redisOf();
     const { queries } = queriesOf({ disabledByUser: ["canonical-fast"] });
-    const service = serviceOf({ registry, redis, queries });
+    const service = serviceOf({ registry, queries });
 
-    expect(await Effect.runPromise(service.isDisabled("u1", "fast"))).toBe(true);
-    expect(await Effect.runPromise(service.isDisabled("u1", "other"))).toBe(false);
+    expect(await Effect.runPromise(service.isDisabled(userId, "fast"))).toBe(true);
+    expect(await Effect.runPromise(service.isDisabled(userId, "other"))).toBe(false);
   });
 
   it("builds account availability from accounts, shared accounts and custom models", async () => {
@@ -146,7 +139,6 @@ describe("Availability", () => {
       providerModels: { p: ["m"], mine: ["canonical-fast"] },
       authless: { opencode: ["oc-model"] },
     });
-    const { redis } = redisOf();
     const { queries } = queriesOf({
       accounts: [
         { id: "a1", provider: "p", tier: "Pro" },
@@ -161,7 +153,6 @@ describe("Availability", () => {
     });
     const service = serviceOf({
       registry,
-      redis,
       queries,
       customModels: customModels(new Map([["mine", new Set(["canonical-fast"])]]), new Map([["other", ["x"]]])),
     });
@@ -183,12 +174,11 @@ describe("Availability", () => {
 
   it("filters unusable and disabled models from candidates", async () => {
     const registry = registryOf({ providerModels: { p: ["m1", "m2"] } });
-    const { redis } = redisOf();
     const { queries } = queriesOf({
       accounts: [{ id: "a1", provider: "p", tier: null }],
       disabledByUser: ["m2"],
     });
-    const service = serviceOf({ registry, redis, queries });
+    const service = serviceOf({ registry, queries });
 
     const whitelist = await Effect.runPromise(
       service.candidates("u1", "p", "whitelist", new Set(["m1"]), false)

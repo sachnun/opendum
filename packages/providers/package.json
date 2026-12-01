@@ -26,6 +26,7 @@
     "@orpc/contract": "1.16.1",
     "zod": "^4.6.7",
     "@opendum/models": "workspace:*",
+    "@opendum/database": "workspace:*",
     "effect": "4.0.6",
     "@opendum/platform": "workspace:*"
   },

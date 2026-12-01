@@ -3,7 +3,13 @@ import { raise } from "@opendum/platform/raise";
 import { databaseFailure, type Database, type DatabaseFailure } from "@opendum/database";
 import { decrypt, encrypt } from "@opendum/platform/crypto";
 import type { Registry } from "@opendum/models/runtime";
-import { AccountAffinity, type OpendumRedis } from "@opendum/platform/redis";
+import { AccountAffinity } from "@opendum/platform/account-affinity";
+import {
+  refreshFailuresClear,
+  refreshFailuresIncrement,
+  refreshLockAcquire,
+  refreshLockRelease,
+} from "@opendum/database/queries/runtime";
 import type { AuthResult, AuthService, ModelValidationResult } from "@opendum/auth";
 import {
   adapt,
@@ -76,12 +82,9 @@ import {
   type UsageCounts,
 } from "@opendum/api/proxy/types";
 
-const LOCK_PREFIX = "opendum:provider-account:refresh-lock:";
 const LOCK_TTL_SECONDS = 120;
-const FAIL_PREFIX = "opendum:provider-account:refresh-fail-count:";
 const FAIL_TTL_SECONDS = 30 * 24 * 60 * 60;
 const MAX_FAILURES = 5;
-const RELEASE_SCRIPT = `if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) end return 0`;
 const TRANSIENT_MAX_RETRIES = 2;
 const RETRY_DELAY_MS = 1500;
 
@@ -90,7 +93,6 @@ export type TransientRetryOptions = { maxRetries: number; delayMs: number };
 export type ProxyServiceOptions = {
   database: Database;
   repositories?: Partial<Repositories>;
-  redis: OpendumRedis;
   models: Registry;
   auth: AuthService;
   providers: ProviderRegistry;
@@ -122,7 +124,6 @@ type RoamingCompletionContext = {
 };
 
 export class ProxyService implements StreamRecorder {
-  private readonly redis: OpendumRedis;
   private readonly models: Registry;
   private readonly auth: AuthService;
   private readonly providers: ProviderRegistry;
@@ -141,7 +142,6 @@ export class ProxyService implements StreamRecorder {
   private readonly retry: TransientRetryOptions;
 
   constructor(options: ProxyServiceOptions) {
-    this.redis = options.redis;
     this.models = options.models;
     this.auth = options.auth;
     this.providers = options.providers;
@@ -150,12 +150,11 @@ export class ProxyService implements StreamRecorder {
     this.streamTimeoutMs = options.streamTimeoutMs ?? options.requestTimeoutMs;
     this.streamHeartbeatMs = options.streamHeartbeatMs ?? 0;
     this.repositories = { ...repositories(options.database), ...options.repositories };
-    this.performance = new ProviderPerformance(options.redis);
+    this.performance = new ProviderPerformance();
     this.health = new Health({
       accounts: this.repositories.accounts,
       health: this.repositories.health,
       models: options.models,
-      redis: options.redis,
     });
     this.rotation = new Rotation({
       accounts: this.repositories.accounts,
@@ -165,12 +164,11 @@ export class ProxyService implements StreamRecorder {
       providers: options.providers,
       health: this.health,
       performance: this.performance,
-      affinity: new AccountAffinity(options.redis, options.providers.names()),
+      affinity: new AccountAffinity(options.providers.names()),
     });
     this.roaming = new Roaming(this.repositories.points, options.models);
     this.usage = new Usage({
       usage: this.repositories.usage,
-      redis: options.redis,
       auth: options.auth,
       models: options.models,
       performance: this.performance,
@@ -178,7 +176,7 @@ export class ProxyService implements StreamRecorder {
       events: options.events ?? proxyEvents,
     });
     this.playground = new Playground(options.betterAuthSecret);
-    this.saturation = new ModelSaturation(options.redis, options.saturation);
+    this.saturation = new ModelSaturation(options.saturation);
     this.retry = { maxRetries: TRANSIENT_MAX_RETRIES, delayMs: RETRY_DELAY_MS, ...options.retry };
   }
 
@@ -244,7 +242,6 @@ export class ProxyService implements StreamRecorder {
 
       if (authResult.apiKeyId && authResult.rateLimitRules.length > 0) {
         const rl = yield* checkAndIncrement(
-          this.redis,
           this.models,
           authResult.apiKeyId,
           validation.model,
@@ -1301,29 +1298,17 @@ export class ProxyService implements StreamRecorder {
 
   private async acquireRefreshLock(accountId: string): Promise<{ value: string; acquired: boolean }> {
     const value = crypto.randomUUID();
-    const acquired = await Safe.async(async () => {
-      const result = await this.redis.set(`${LOCK_PREFIX}${accountId}`, value, {
-        NX: true,
-        EX: LOCK_TTL_SECONDS,
-      });
-      return Boolean(result);
-    }, true);
-    return { value, acquired };
+    const lease = await Safe.async(async () => {
+      const lock = await Effect.runPromise(refreshLockAcquire(accountId, value, LOCK_TTL_SECONDS));
+      return lock?.owner === value;
+    }, false);
+    return { value, acquired: lease };
   }
 
   private async releaseRefreshLock(accountId: string, value: string): Promise<void> {
     if (!value) return;
     await Effect.runPromise(
-      Effect.ignore(
-        Effect.tryPromise({
-          try: () =>
-            this.redis.eval(RELEASE_SCRIPT, {
-              keys: [`${LOCK_PREFIX}${accountId}`],
-              arguments: [value],
-            }),
-          catch: (cause) => cause,
-        })
-      )
+      Effect.ignore(refreshLockRelease(accountId, value) as Effect.Effect<void>)
     );
   }
 
@@ -1355,11 +1340,13 @@ export class ProxyService implements StreamRecorder {
     const now = new Date();
     const message = error.message.length > MAX_ERROR_LEN ? error.message.slice(0, MAX_ERROR_LEN) : error.message;
     const statusCode = refreshStatus(error);
-    const failCount = await Safe.async(async () => {
-      const count = await this.redis.incr(`${FAIL_PREFIX}${account.id}`);
-      await this.redis.expire(`${FAIL_PREFIX}${account.id}`, FAIL_TTL_SECONDS);
-      return count;
-    }, 1);
+    const failCount = await Safe.async(
+      async () => {
+        const count = await Effect.runPromise(refreshFailuresIncrement(account.id, FAIL_TTL_SECONDS));
+        return count;
+      },
+      1
+    );
     await Effect.runPromise(
       this.repositories.accounts.recordAccountError({ id: account.id, at: now, code: statusCode })
     );
@@ -1369,7 +1356,7 @@ export class ProxyService implements StreamRecorder {
       "";
     if (ownerUserId) {
       await Effect.runPromise(
-        upsertHistory(this.redis, account.id, ownerUserId, null, statusCode, `Token refresh failed: ${message}`, now)
+        upsertHistory(account.id, ownerUserId, null, statusCode, `Token refresh failed: ${message}`, now)
       );
     }
     if (failCount >= MAX_FAILURES) {
@@ -1381,12 +1368,7 @@ export class ProxyService implements StreamRecorder {
 
   private async clearRefreshFailures(accountId: string): Promise<void> {
     await Effect.runPromise(
-      Effect.ignore(
-        Effect.tryPromise({
-          try: () => this.redis.del(`${FAIL_PREFIX}${accountId}`),
-          catch: (cause) => cause,
-        })
-      )
+      Effect.ignore(refreshFailuresClear([accountId]) as Effect.Effect<void>)
     );
   }
 
