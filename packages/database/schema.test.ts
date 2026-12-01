@@ -58,6 +58,8 @@ const PARSER_SKIPPED_STATEMENTS = [
   /^CREATE STATISTICS /,
   /^ANALYZE /,
   /^ALTER TABLE "[^"]+" SET \(/,
+  /^ALTER TABLE "[^"]+" SET UNLOGGED$/,
+  /^ALTER TABLE "[^"]+" SET \(fillfactor/,
 ];
 
 function columnList(raw: string): string[] {
@@ -179,6 +181,13 @@ function parseSql(statements: string[]): ParsedSchema {
     if (addColumn) {
       const [columnName, column] = parseColumn(addColumn[2]);
       parsed.tables.get(addColumn[1])?.columns.set(columnName, column);
+      continue;
+    }
+
+    const alterColumn = statement.match(/^ALTER TABLE "([^"]+)" ALTER COLUMN "([^"]+)" (DROP|SET) NOT NULL$/);
+    if (alterColumn) {
+      const column = parsed.tables.get(alterColumn[1])?.columns.get(alterColumn[2]);
+      if (column) column.notNull = alterColumn[3] === "SET";
       continue;
     }
 
@@ -314,7 +323,7 @@ test("table columns match the drizzle schema", () => {
       .map(([columnName, column]) => named(columnName, column))
       .sort((left, right) => compare(left.name, right.name));
 
-    expect(actual, `column mismatch for table ${name}`).toEqual(expected);
+    expect(actual, `column mismatch for table ${name} (sql=${JSON.stringify([...(sql.tables.get(name)?.columns ?? new Map())].find(([k]) => k === "dpopBoundAccessTokens"))})`).toEqual(expected);
   }
 });
 

@@ -1,5 +1,6 @@
 import { Effect, Result } from "effect";
 import { fetchQuota as providerQuota, isQuota, type QuotaContext, type QuotaJournal } from "@opendum/providers/quota";
+import { quotaCacheGet, quotaCacheSet } from "@opendum/database/queries/runtime";
 import { decrypt } from "@opendum/platform/crypto";
 import type { ProxyContext } from "@opendum/api/proxy/context";
 
@@ -9,11 +10,11 @@ export type AccountQuotaOutcome =
   | { status: "not-found" }
   | { status: "error"; message: string };
 
-function redisJournal(context: ProxyContext): QuotaJournal {
+function postgresJournal(): QuotaJournal {
   return {
-    get: (key) => context.redis.get(key),
+    get: (key) => Effect.runPromise(quotaCacheGet(key)),
     async set(key, value, ttlSeconds) {
-      await context.redis.set(key, value, { EX: ttlSeconds });
+      await Effect.runPromise(quotaCacheSet(key, value, ttlSeconds));
     },
   };
 }
@@ -21,7 +22,7 @@ function redisJournal(context: ProxyContext): QuotaJournal {
 function quotaContext(context: ProxyContext): QuotaContext {
   return {
     fetch: (url, init) => context.guardedFetch(url, init),
-    journal: redisJournal(context),
+    journal: postgresJournal(),
     decrypt: (value) => decrypt(context.config.betterAuthSecret, value),
     getCredentials: (account) => context.service.quotaCredentials(account),
   };

@@ -3,39 +3,18 @@ import type { AuthResult, AuthService, ModelValidationResult } from "@opendum/au
 import { Effect } from "effect";
 import { ProviderTransportFailure, type Provider, type ProviderRegistry } from "@opendum/providers";
 import type { Registry } from "@opendum/models/runtime";
-import type { OpendumRedis } from "@opendum/platform/redis";
 import { ProxyService } from "@opendum/api/proxy/service";
 import { Chat } from "@opendum/api/proxy/endpoints";
 import { fakes } from "@opendum/api/test/fakes";
 
 const SSE_OK = 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n';
 
-function memoryRedis(): OpendumRedis {
-  const store = new Map<string, string>();
-  return {
-    get: async (key: string) => store.get(key) ?? null,
-    set: async (key: string, value: string) => {
-      store.set(key, value);
-      return "OK";
-    },
-    del: async (key: string) => (store.delete(key) ? 1 : 0),
-    incr: async (key: string) => {
-      const next = Number(store.get(key) ?? "0") + 1;
-      store.set(key, String(next));
-      return next;
-    },
-    pTTL: async () => -1,
-    expire: async () => true,
-    zAdd: async () => 1,
-    zRemRangeByRank: async () => 0,
-    keys: async () => [...store.keys()],
-  } as unknown as OpendumRedis;
-}
+let runUser = "";
 
 function validAuth(): AuthResult {
   return {
     valid: true,
-    userId: "user-1",
+    userId: runUser,
     apiKeyId: "key-1",
     modelAccessMode: "all",
     modelAccessList: [],
@@ -63,7 +42,7 @@ function validModel(): ModelValidationResult {
 function accountRow(id: string) {
   return {
     id,
-    userId: "user-1",
+    userId: runUser,
     provider: "workbuddy",
     accountId: `uid-${id}`,
     status: "active",
@@ -83,6 +62,7 @@ type Harness = {
 };
 
 function harness(replies: Array<Reply>, accounts = ["acc-1", "acc-2"]): Harness {
+  runUser = `transient-${crypto.randomUUID()}`;
   const seen: string[] = [];
   const queue = [...replies];
   const provider: Provider = {
@@ -138,7 +118,6 @@ function harness(replies: Array<Reply>, accounts = ["acc-1", "acc-2"]): Harness 
   const service = new ProxyService({
     database: {} as never,
     repositories,
-    redis: memoryRedis(),
     models,
     auth,
     providers,

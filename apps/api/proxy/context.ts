@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
 import { Effect, Layer } from "effect";
 import { AuthService } from "@opendum/auth";
-import { closeRedis, openRedis } from "@opendum/platform/redis";
+import { customStore } from "@opendum/auth/store/custom";
 import { modelsDir } from "@opendum/models";
 import { tryLoad } from "@opendum/models/runtime";
 import { Fetcher, UnroxyEgress, type Fetch } from "@opendum/platform/egress";
-import { ProviderRegistry, RedisFallbackRouter, type EgressFetch } from "@opendum/providers";
+import { ProviderRegistry, PostgresFallbackRouter, type EgressFetch } from "@opendum/providers";
 import { db, closeDatabase } from "@opendum/database";
 import { ProxyService } from "@opendum/api/proxy/service";
 import { reconcileOrphans, reconcileLoop } from "@opendum/api/proxy/roaming-reconcile";
@@ -33,11 +33,7 @@ export const ProxyContextLayer = Layer.effect(
     const config = yield* proxyConfig;
     const dir = yield* Effect.sync(() => dirFor());
     const models = yield* tryLoad(dir);
-    const redis = yield* Effect.acquireRelease(
-      Effect.promise(() => openRedis(config.redisUrl)),
-      (client) => Effect.promise(() => closeRedis(client))
-    );
-    const auth = new AuthService(models, redis);
+    const auth = new AuthService(models, customStore());
     const egress = yield* Effect.acquireRelease(
       Effect.sync(
         () =>
@@ -66,15 +62,13 @@ export const ProxyContextLayer = Layer.effect(
       );
     const providers = new ProviderRegistry({
       models,
-      fallback: new RedisFallbackRouter(redis),
-      redis,
+      fallback: new PostgresFallbackRouter(),
       directFetch,
     });
     const egressFetch: EgressFetch = (url, init) => egress.fetch(url, init);
     providers.setEgress(egressFetch, true);
     const service = new ProxyService({
       database: db,
-      redis,
       models,
       auth,
       providers,
@@ -108,7 +102,7 @@ export const ProxyContextLayer = Layer.effect(
 
     yield* Effect.addFinalizer(() => Effect.promise(() => closeDatabase()));
 
-    const context: ProxyContext = { config, models, redis, auth, providers, service, egress, guardedFetch };
+    const context: ProxyContext = { config, models, auth, providers, service, egress, guardedFetch };
     return context;
   })
 );

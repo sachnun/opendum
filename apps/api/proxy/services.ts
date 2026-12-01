@@ -1,6 +1,5 @@
 import { Context } from "effect";
 import type { AuthService } from "@opendum/auth";
-import type { OpendumRedis } from "@opendum/platform/redis";
 import type { Registry } from "@opendum/models/runtime";
 import type { Fetch, UnroxyEgress } from "@opendum/platform/egress";
 import type { ProviderRegistry } from "@opendum/providers";
@@ -10,7 +9,6 @@ import type { ProxyService } from "@opendum/api/proxy/service";
 export type ProxyContext = {
   config: ProxyConfig;
   models: Registry;
-  redis: OpendumRedis;
   auth: AuthService;
   providers: ProviderRegistry;
   service: ProxyService;

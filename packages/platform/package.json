@@ -10,12 +10,11 @@
     "./crypto": "./crypto/index.ts",
     "./cryptojs": "./crypto/cryptojs.ts",
     "./signature": "./crypto/signature.ts",
-    "./redis": "./redis/index.ts",
-    "./redis/keys": "./redis/keys.ts",
     "./egress": "./egress/index.ts",
     "./*": "./*.ts",
     "./raise": "./raise.ts",
-    "./json": "./json.ts"
+    "./json": "./json.ts",
+    "./account-affinity": "./account-affinity/index.ts"
   },
   "scripts": {
     "test": "bun test",
@@ -23,8 +22,8 @@
   },
   "dependencies": {
     "effect": "4.0.6",
-    "redis": "^6.4.0",
-    "undici": "^8.13.1"
+    "undici": "^8.13.1",
+    "@opendum/database": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

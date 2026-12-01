@@ -1,4 +1,3 @@
-import type { OpendumRedis } from "@opendum/platform/redis";
 import type { Json } from "@opendum/providers/upstreams/antigravity/common";
 import type { ProviderOptions } from "@opendum/providers/provider";
 
@@ -10,7 +9,6 @@ export type AccountInfo = {
 };
 
 export type AntigravityOptions = ProviderOptions & {
-  redis?: OpendumRedis | null;
   persistAccountInfo?: (accountId: string, info: { projectId: string; tier: string; email: string }) => void;
 };
 

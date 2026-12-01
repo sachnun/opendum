@@ -6,7 +6,6 @@ import { AuthenticationFailure, FailureMap, RateLimitFailure, ValidationFailure,
 
 const env = {
   DATABASE_URL: "postgres://localhost/db",
-  REDIS_URL: "redis://localhost:6379",
   BETTER_AUTH_SECRET: "secret",
 };
 
@@ -15,7 +14,6 @@ describe("proxy config", () => {
     const provider = ConfigProvider.fromEnv({ env });
     const config = await Effect.runPromise(proxyConfig.parse(provider));
     expect(config.databaseUrl).toBe(env.DATABASE_URL);
-    expect(config.redisUrl).toBe(env.REDIS_URL);
     expect(config.betterAuthSecret).toBe(env.BETTER_AUTH_SECRET);
     expect(config.requestTimeoutMs).toBe(90 * 1000);
     expect(config.streamTimeoutMs).toBe(60 * 1000);
@@ -47,7 +45,7 @@ describe("proxy config", () => {
   });
 
   it("fails when a required value is missing", async () => {
-    const provider = ConfigProvider.fromEnv({ env: { REDIS_URL: "redis://x", BETTER_AUTH_SECRET: "s" } });
+    const provider = ConfigProvider.fromEnv({ env: { BETTER_AUTH_SECRET: "s" } });
     const exit = await Effect.runPromiseExit(proxyConfig.parse(provider));
     expect(Exit.isFailure(exit)).toBe(true);
   });

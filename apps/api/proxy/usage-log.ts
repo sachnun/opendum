@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import type { DatabaseFailure } from "@opendum/database";
 import type { UsagePort } from "@opendum/api/proxy/repositories";
 import type { AuthResult, AuthService, ModelValidationResult } from "@opendum/auth";
-import type { OpendumRedis } from "@opendum/platform/redis";
+import { creditsGet, creditsDecrement, creditsSet } from "@opendum/database/queries/runtime";
 import type { Registry } from "@opendum/models/runtime";
 import type { ProviderAccount } from "@opendum/providers";
 import type { Health } from "@opendum/api/proxy/health";
@@ -12,7 +12,6 @@ import { isSynthetic } from "@opendum/api/proxy/service-helpers";
 import { trackWork } from "@opendum/api/proxy/pending";
 import type { StreamRecorder, SuccessRecord } from "@opendum/api/proxy/types";
 
-const BALANCE_PREFIX = "opendum:hypercredits:balance:";
 const BALANCE_TTL = 30 * 24 * 60 * 60;
 
 export type UsageLog = {
@@ -30,7 +29,6 @@ export type UsageLog = {
 
 export type Options = {
   usage: UsagePort;
-  redis: OpendumRedis;
   auth: AuthService;
   models: Registry;
   performance: ProviderPerformance;
@@ -40,7 +38,6 @@ export type Options = {
 
 export class Usage implements StreamRecorder {
   private readonly usage: UsagePort;
-  private readonly redis: OpendumRedis;
   private readonly auth: AuthService;
   private readonly models: Registry;
   private readonly performance: ProviderPerformance;
@@ -49,7 +46,6 @@ export class Usage implements StreamRecorder {
 
   constructor(options: Options) {
     this.usage = options.usage;
-    this.redis = options.redis;
     this.auth = options.auth;
     this.models = options.models;
     this.performance = options.performance;
@@ -63,17 +59,14 @@ export class Usage implements StreamRecorder {
   }
 
   private writeCredits(accountId: string, remaining: number | null, cost: number): Effect.Effect<void> {
-    return Effect.gen({ self: this }, function* () {
-      const key = BALANCE_PREFIX + accountId;
-      if (remaining !== null && remaining > 0) {
-        yield* this.redisEffect(() => this.redis.set(key, String(remaining), { EX: BALANCE_TTL }));
-        return;
-      }
-      if (cost <= 0) return;
-      const raw = yield* this.redisEffect(() => this.redis.get(key));
-      const current = raw === null ? Number.NaN : Number(raw);
-      if (!Number.isFinite(current) || current <= 0) return;
-      yield* this.redisEffect(() => this.redis.set(key, String(Math.max(0, current - cost)), { EX: BALANCE_TTL }));
+    if (remaining !== null && remaining > 0) {
+      return creditsSet(accountId, remaining, BALANCE_TTL).pipe(Effect.ignore);
+    }
+    if (cost <= 0) return Effect.void;
+    return Effect.gen(function* () {
+      const current = yield* creditsGet(accountId);
+      if (current === null || current <= 0) return;
+      yield* creditsDecrement(accountId, cost, BALANCE_TTL);
     }).pipe(Effect.ignore);
   }
 
@@ -158,10 +151,4 @@ export class Usage implements StreamRecorder {
     });
   }
 
-  private redisEffect<A>(run: () => Promise<A>): Effect.Effect<A, Error> {
-    return Effect.tryPromise({
-      try: run,
-      catch: (error) => (error instanceof Error ? error : new Error(String(error))),
-    });
-  }
 }

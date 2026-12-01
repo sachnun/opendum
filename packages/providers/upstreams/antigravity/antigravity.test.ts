@@ -48,7 +48,6 @@ function antigravityProvider(transport: unknown): AntigravityProvider {
   return new AntigravityProvider({
     registry: registry as unknown as Registry,
     transport: transport as never,
-    redis: null,
   });
 }
 

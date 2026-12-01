@@ -1,5 +1,4 @@
 import type { Registry } from "@opendum/models/runtime";
-import type { OpendumRedis } from "@opendum/platform/redis";
 import { Transport, type EgressFetch, type Logger } from "@opendum/providers/http";
 import type { FallbackState } from "@opendum/providers/fallback";
 import { CompatProvider } from "@opendum/providers/upstreams/compat/index";
@@ -19,7 +18,6 @@ import { compareText } from "@opendum/models/compare";
 export type ProviderRegistryOptions = {
   models: Registry;
   fallback: FallbackState | null;
-  redis?: OpendumRedis | null;
   logger?: Logger;
   directFetch?: (url: string, init?: RequestInit) => Promise<Response>;
 };
@@ -47,14 +45,12 @@ export class ProviderRegistry {
       new AntigravityProvider({
         registry: options.models,
         transport: this.transport,
-        redis: options.redis ?? null,
       })
     );
     this.register(
       new CodexProvider({
         registry: options.models,
         transport: this.transport,
-        redis: options.redis ?? null,
       })
     );
     this.register(new WorkersAiProvider({ registry: options.models, transport: this.transport }));

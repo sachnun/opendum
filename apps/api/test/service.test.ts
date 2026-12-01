@@ -3,10 +3,11 @@ import type { AuthResult, AuthService, ModelValidationResult } from "@opendum/au
 import { Effect } from "effect";
 import type { ProviderRegistry } from "@opendum/providers";
 import type { Registry } from "@opendum/models/runtime";
-import type { OpendumRedis } from "@opendum/platform/redis";
 import { ProxyService } from "@opendum/api/proxy/service";
 import { Chat } from "@opendum/api/proxy/endpoints";
 import { fakes } from "@opendum/api/test/fakes";
+
+const RATE_LIMIT_USER = `rate-limit-${crypto.randomUUID()}`;
 
 type ProxyServiceInstance = InstanceType<typeof ProxyService>;
 
@@ -39,19 +40,6 @@ function validModel(): ModelValidationResult {
   };
 }
 
-function fakeRedis(overrides: Partial<Record<string, unknown>> = {}): OpendumRedis {
-  return {
-    get: async () => null,
-    set: async () => "OK",
-    del: async () => 1,
-    incr: async () => 1,
-    expire: async () => true,
-    zAdd: async () => 1,
-    zRemRangeByRank: async () => 0,
-    ...overrides,
-  } as unknown as OpendumRedis;
-}
-
 function fakeModels(overrides: Partial<Record<string, unknown>> = {}): Registry {
   return {
     providers: () => [],
@@ -80,13 +68,11 @@ function fakeProviders(): ProviderRegistry {
 function buildService(options: {
   auth: AuthService;
   models?: Registry;
-  redis?: OpendumRedis;
   providers?: ProviderRegistry;
 }): ProxyServiceInstance {
   return new ProxyService({
     database: {} as never,
     repositories: fakes(),
-    redis: options.redis ?? fakeRedis(),
     models: options.models ?? fakeModels(),
     auth: options.auth,
     providers: options.providers ?? fakeProviders(),
@@ -133,16 +119,19 @@ describe("ProxyService.handle", () => {
       validateKey: () =>
         Effect.succeed(
           validAuth({
+            userId: RATE_LIMIT_USER,
+            apiKeyId: `rate-limit-${RATE_LIMIT_USER}`,
             rateLimitRules: [{ target: "gpt-4o", targetType: "model", perMinute: 1, perHour: null, perDay: null }],
           })
         ),
       validateFor: () => Effect.succeed(validModel()),
       bumpVersion: () => Effect.void,
     } as unknown as AuthService;
-    const service = buildService({ auth, redis: fakeRedis({ get: async () => "1" }) });
-    const response = await service.handle(cfg, chatBody, "Bearer ok", "");
-    expect(response.status).toBe(429);
-    const body = (await response.json()) as { error: { type: string } };
+    const service = buildService({ auth });
+    await service.handle(cfg, chatBody, "Bearer ok", "");
+    const second = await service.handle(cfg, chatBody, "Bearer ok", "");
+    expect(second.status).toBe(429);
+    const body = (await second.json()) as { error: { type: string } };
     expect(body.error.type).toBe("rate_limit_error");
   });
 

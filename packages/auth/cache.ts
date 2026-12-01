@@ -1,5 +1,11 @@
 import { Effect } from "effect";
-import { lastUsed, validationKey, type OpendumRedis } from "@opendum/platform/redis";
+import {
+  lastUsedPingDelete,
+  lastUsedPingInsert,
+  validationCacheDelete,
+  validationCacheGet,
+  validationCacheSet,
+} from "@opendum/database/queries/runtime";
 import { touchLastUsed } from "@opendum/database/queries";
 import { ignore, tryAsync } from "@opendum/platform/best-effort";
 import type { RateLimitRule } from "@opendum/auth/types";
@@ -22,40 +28,34 @@ export type Cached = {
   error?: string;
 };
 
-export class Cache {
-  constructor(private readonly redis: OpendumRedis) {}
+export type Cache = {
+  get(keyHash: string): Effect.Effect<Cached | null>;
+  set(keyHash: string, value: Cached, ttlSeconds: number): Effect.Effect<void>;
+  touch(apiKeyId: string): Effect.Effect<void>;
+  invalidate(keyHash: string, apiKeyId: string): Effect.Effect<void>;
+};
 
-  get(keyHash: string): Effect.Effect<Cached | null> {
-    return tryAsync(async () => {
-      const raw = await this.redis.get(validationKey(keyHash));
-      if (!raw) return null;
-      return JSON.parse(raw) as Cached;
-    }, null);
-  }
-
-  set(keyHash: string, value: Cached, ttlSeconds: number): Effect.Effect<void> {
-    return ignore(() =>
-      this.redis.set(validationKey(keyHash), JSON.stringify(value), {
-        EX: Math.max(1, Math.round(ttlSeconds)),
-      })
-    );
-  }
-
-  touch(apiKeyId: string): Effect.Effect<void> {
-    if (!apiKeyId) return Effect.void;
-    return ignore(async () => {
-      const updated = await this.redis.set(lastUsed(apiKeyId), "1", {
-        NX: true,
-        EX: TOUCH_TTL,
+export function createCache(): Cache {
+  return {
+    get: (keyHash) =>
+      tryAsync(async () => {
+        const value = await Effect.runPromise(validationCacheGet(keyHash));
+        return (value as Cached | null) ?? null;
+      }, null),
+    set: (keyHash, value, ttlSeconds) =>
+      ignore(() => Effect.runPromise(validationCacheSet(keyHash, value, ttlSeconds))),
+    touch: (apiKeyId) => {
+      if (!apiKeyId) return Effect.void;
+      return ignore(async () => {
+        const inserted = await Effect.runPromise(lastUsedPingInsert(apiKeyId, TOUCH_TTL));
+        if (!inserted) return;
+        await Effect.runPromise(touchLastUsed(apiKeyId));
       });
-      if (!updated) return;
-      await Effect.runPromise(touchLastUsed(apiKeyId));
-    });
-  }
-
-  invalidate(keyHash: string, apiKeyId: string): Effect.Effect<void> {
-    const keys = [validationKey(keyHash)];
-    if (apiKeyId) keys.push(lastUsed(apiKeyId));
-    return ignore(() => this.redis.del(keys));
-  }
+    },
+    invalidate: (keyHash, apiKeyId) =>
+      ignore(async () => {
+        await Effect.runPromise(validationCacheDelete([keyHash]));
+        if (apiKeyId) await Effect.runPromise(lastUsedPingDelete([apiKeyId]));
+      }),
+  };
 }

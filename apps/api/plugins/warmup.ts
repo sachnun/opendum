@@ -2,7 +2,7 @@ import { definePlugin } from "nitro";
 import { Effect } from "effect";
 
 export default definePlugin(() => {
-  if (!process.env.DATABASE_URL || !process.env.REDIS_URL) return;
+  if (!process.env.DATABASE_URL) return;
 
   Effect.runFork(
     Effect.gen(function* () {

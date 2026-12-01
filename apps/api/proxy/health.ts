@@ -1,7 +1,6 @@
 import { Effect } from "effect";
 import type { DatabaseFailure } from "@opendum/database";
 import type { HealthPort, AccountPort } from "@opendum/api/proxy/repositories";
-import type { OpendumRedis } from "@opendum/platform/redis";
 import type { Registry } from "@opendum/models/runtime";
 import { upsertHistory } from "@opendum/api/proxy/error-history";
 import {
@@ -23,20 +22,17 @@ export type Options = {
   accounts: AccountPort;
   health: HealthPort;
   models: Registry;
-  redis: OpendumRedis;
 };
 
 export class Health {
   private readonly accounts: AccountPort;
   private readonly health: HealthPort;
   private readonly models: Registry;
-  private readonly redis: OpendumRedis;
 
   constructor(options: Options) {
     this.accounts = options.accounts;
     this.health = options.health;
     this.models = options.models;
-    this.redis = options.redis;
   }
 
   refresh(accountId: string, now: Date): Effect.Effect<boolean, DatabaseFailure> {
@@ -209,7 +205,7 @@ export class Health {
       yield* this.refresh(accountId, now);
       const ownerUserId = yield* this.accounts.ownerId(accountId);
       if (ownerUserId) {
-        yield* upsertHistory(this.redis, accountId, ownerUserId, resolved, statusCode, stored, now).pipe(
+        yield* upsertHistory(accountId, ownerUserId, resolved, statusCode, stored, now).pipe(
           Effect.ignore
         );
       }
@@ -277,7 +273,6 @@ export class Health {
       const stored = message.length > MAX_ERROR_LEN ? message.slice(0, MAX_ERROR_LEN) : message;
       const resolved = this.models.resolveAlias(model);
       yield* upsertHistory(
-        this.redis,
         accountId,
         userId,
         resolved,

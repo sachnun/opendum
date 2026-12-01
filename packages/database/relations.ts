@@ -22,6 +22,7 @@ import {
   oauthConsent,
   oauthRefreshToken,
   oauthResource,
+  providerAccountError,
 } from "@opendum/database/schema/index";
 
 export const userRelations = relations(user, ({ one, many }) => ({
@@ -94,6 +95,7 @@ export const providerAccountRelations = relations(
     modelHealth: many(accountModelHealth),
     usageLogs: many(usageLog),
     disabledModels: many(accountDisabledModel),
+    errors: many(providerAccountError),
   }),
 );
 
@@ -173,6 +175,16 @@ export const modelHealthRelations = relations(
   ({ one }) => ({
     providerAccount: one(providerAccount, {
       fields: [accountModelHealth.providerAccountId],
+      references: [providerAccount.id],
+    }),
+  }),
+);
+
+export const providerAccountErrorRelations = relations(
+  providerAccountError,
+  ({ one }) => ({
+    providerAccount: one(providerAccount, {
+      fields: [providerAccountError.providerAccountId],
       references: [providerAccount.id],
     }),
   }),

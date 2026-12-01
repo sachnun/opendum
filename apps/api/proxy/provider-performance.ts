@@ -1,5 +1,5 @@
 import { Cache, Duration, Effect, Result } from "effect";
-import type { OpendumRedis } from "@opendum/platform/redis";
+import { performanceGetAll, performanceSet } from "@opendum/database/queries/runtime";
 import { Safe } from "@opendum/api/proxy/helpers";
 
 export type ProviderPerformanceConfig = {
@@ -50,12 +50,6 @@ export type ProviderRoutingOptions = {
   bufferRatio: number;
   explorationRate: number;
 };
-
-const KEY_PREFIX = "opendum:provider-performance:";
-
-export function cacheKey(model: string): string {
-  return `${KEY_PREFIX}${model.trim().toLowerCase()}`;
-}
 
 export function tokenRate(ttftMs: number, durationMs: number, outputTokens: number): number {
   const decodeMs = durationMs - ttftMs;
@@ -110,12 +104,10 @@ export function blendMetrics(previous: ProviderMetrics | null, sample: { ttftMs:
 }
 
 export class ProviderPerformance {
-  private readonly redis: OpendumRedis;
   private readonly config: ProviderPerformanceConfig;
   private readonly scoresCache: Cache.Cache<string, Map<string, ProviderScore>>;
 
-  constructor(redis: OpendumRedis, config: ProviderPerformanceConfig = DEFAULT_CONFIG) {
-    this.redis = redis;
+  constructor(config: ProviderPerformanceConfig = DEFAULT_CONFIG) {
     this.config = config;
     this.scoresCache = Effect.runSync(
       Cache.make({
@@ -138,13 +130,14 @@ export class ProviderPerformance {
     const ttftMs = Math.max(0, sample.ttftMs);
     const rate = tokenRate(ttftMs, sample.durationMs, sample.outputTokens);
     if (ttftMs <= 0 && rate <= 0) return Effect.void;
-    const key = cacheKey(sample.model);
+    const model = sample.model.trim().toLowerCase();
     return Effect.gen({ self: this }, function* () {
-      const raw = yield* ProviderPerformance.redisEffect(() => this.redis.hGet(key, sample.provider));
-      const next = blendMetrics(parseMetrics(raw ?? null), { ttftMs, tokenRate: rate }, this.config.ewmaAlpha);
-      yield* ProviderPerformance.redisEffect(() => this.redis.hSet(key, sample.provider, JSON.stringify(next)));
-      yield* ProviderPerformance.redisEffect(() => this.redis.expire(key, this.config.sampleTtlSeconds));
-      yield* Cache.invalidate(this.scoresCache, key);
+      const rows = yield* performanceGetAll(model);
+      const raw = rows[sample.provider];
+      const previous = parseMetrics(raw ? JSON.stringify(raw) : null);
+      const next = blendMetrics(previous, { ttftMs, tokenRate: rate }, this.config.ewmaAlpha);
+      yield* performanceSet(model, sample.provider, next, this.config.sampleTtlSeconds);
+      yield* Cache.invalidate(this.scoresCache, model);
     }).pipe(
       Effect.tapError((error) =>
         Effect.logDebug("provider performance sample dropped").pipe(
@@ -156,18 +149,16 @@ export class ProviderPerformance {
   }
 
   scoresForModel(model: string): Effect.Effect<Map<string, ProviderScore>> {
-    return Cache.get(this.scoresCache, cacheKey(model)).pipe(
+    return Cache.get(this.scoresCache, model.trim().toLowerCase()).pipe(
       Effect.orElseSucceed(() => new Map<string, ProviderScore>())
     );
   }
 
   private loadScores(key: string): Effect.Effect<Map<string, ProviderScore>> {
     return Effect.gen({ self: this }, function* () {
-      const entries = yield* ProviderPerformance.redisEffect(() => this.redis.hGetAll(key)).pipe(Effect.orElseSucceed(() => ({})));
+      const entries = yield* performanceGetAll(key).pipe(Effect.orElseSucceed(() => ({})));
       const scores = new Map<string, ProviderScore>();
-      for (const [provider, raw] of Object.entries(entries ?? {})) {
-        const metrics = parseMetrics(raw);
-        if (!metrics) continue;
+      for (const [provider, metrics] of Object.entries(entries ?? {})) {
         scores.set(provider, {
           provider,
           score: scoreMetrics(metrics, this.config),
@@ -177,13 +168,6 @@ export class ProviderPerformance {
         });
       }
       return scores;
-    });
-  }
-
-  private static redisEffect<A>(run: () => Promise<A>): Effect.Effect<A, Error> {
-    return Effect.tryPromise({
-      try: run,
-      catch: (error) => (error instanceof Error ? error : new Error(String(error))),
     });
   }
 }

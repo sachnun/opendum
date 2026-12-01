@@ -1,12 +1,10 @@
 import { Effect, Result } from "effect";
-import type { OpendumRedis } from "@opendum/platform/redis";
-import { saturationKey } from "@opendum/platform/redis/keys";
-import { tryAsync } from "@opendum/platform/best-effort";
+import { saturationGet, saturationHold } from "@opendum/database/queries/runtime";
 import { Coerce, Safe } from "@opendum/api/proxy/helpers";
 
 const SATURATION_CODE = 14003;
 const SATURATION_MARKERS = ["model busy", "saturated", "模型繁忙", "請求量已飽和", "请求量已饱和"];
-const COUNTER_TTL_SECONDS = 300;
+const MAX_STRIKES = 8;
 
 export const BASE_DELAY_MS = 1200;
 export const MAX_DELAY_MS = 30_000;
@@ -44,42 +42,33 @@ export type ModelSaturationOptions = {
 };
 
 export class ModelSaturation {
-  private readonly redis: OpendumRedis;
   private readonly baseDelayMs: number;
   private readonly maxDelayMs: number;
   private readonly random: () => number;
 
-  constructor(redis: OpendumRedis, options: ModelSaturationOptions = {}) {
-    this.redis = redis;
+  constructor(options: ModelSaturationOptions = {}) {
     this.baseDelayMs = Math.max(1, options.baseDelayMs ?? BASE_DELAY_MS);
     this.maxDelayMs = Math.max(this.baseDelayMs, options.maxDelayMs ?? MAX_DELAY_MS);
     this.random = options.random ?? Math.random;
   }
 
-  remaining(provider: string, model: string): Effect.Effect<number> {
-    return tryAsync(() => this.redis.pTTL(saturationKey(provider, model)), -1).pipe(
-      Effect.map((ttl) => (typeof ttl === "number" && ttl > 0 ? ttl : 0))
-    );
-  }
-
   hold(provider: string, model: string): Effect.Effect<number> {
     return Effect.gen({ self: this }, function* () {
-      const key = saturationKey(provider, model);
-      const count = yield* tryAsync(async () => {
-        const next = await this.redis.incr(`${key}:strikes`);
-        await this.redis.expire(`${key}:strikes`, COUNTER_TTL_SECONDS);
-        return next;
-      }, 1);
-      const exponent = Math.min(Math.max(count - 1, 0), 8);
+      const current = yield* saturationGet(provider, model);
+      const expired = current === null || current.remainingMs <= 0;
+      const count = expired ? 1 : current.strikes + 1;
+      const exponent = Math.min(Math.max(count - 1, 0), MAX_STRIKES);
       const raw = Math.min(this.baseDelayMs * 2 ** exponent, this.maxDelayMs);
       const delayMs = Math.min(this.maxDelayMs, Math.max(1, Math.trunc(raw * (1 + this.random() * 0.25))));
-      yield* tryAsync(() => this.redis.set(key, String(delayMs), { PX: delayMs }), "OK");
+      yield* saturationHold({ provider, model, delayMs, maxStrikes: MAX_STRIKES });
       return delayMs;
     });
   }
-
-  clear(provider: string, model: string): Effect.Effect<void> {
-    const key = saturationKey(provider, model);
-    return tryAsync(() => this.redis.del([key, `${key}:strikes`]), 0).pipe(Effect.asVoid);
-  }
 }
+
+export function saturationRemaining(provider: string, model: string): Effect.Effect<number> {
+  return Effect.map(saturationGet(provider, model), (row) =>
+    row && row.remainingMs > 0 ? row.remainingMs : 0
+  );
+}
+

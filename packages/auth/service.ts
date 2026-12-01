@@ -1,14 +1,8 @@
 import { Effect } from "effect";
 import type { DatabaseFailure } from "@opendum/database";
-import { ignore } from "@opendum/platform/best-effort";
 import type { Registry } from "@opendum/models/runtime";
-import {
-  versionBump,
-  versionKey,
-  type OpendumRedis,
-} from "@opendum/platform/redis";
 import { Policy } from "@opendum/auth/policy";
-import { Cache } from "@opendum/auth/cache";
+import { createCache } from "@opendum/auth/cache";
 import { Keys } from "@opendum/auth/keys";
 import { Availability } from "@opendum/auth/availability";
 import { CustomModels } from "@opendum/auth/custom-models";
@@ -27,12 +21,8 @@ import type {
   ModelValidationResult,
 } from "@opendum/auth/types";
 
-const VERSION_TTL = 30 * 24 * 60 * 60;
-const BUMP_TTL = 15;
-
 export class AuthService {
   private readonly registry: Registry;
-  private readonly redis: OpendumRedis;
   private readonly customProviders: CustomProviderReader;
   private readonly accessPolicy: Policy;
   private readonly apiKeys: Keys;
@@ -41,18 +31,15 @@ export class AuthService {
 
   constructor(
     registry: Registry,
-    redis: OpendumRedis,
     customProviders: CustomProviderReader = customStore()
   ) {
     this.registry = registry;
-    this.redis = redis;
     this.customProviders = customProviders;
     this.accessPolicy = new Policy(registry);
-    this.apiKeys = new Keys({ registry, keyCache: new Cache(redis) });
+    this.apiKeys = new Keys({ registry, keyCache: createCache() });
     this.customModels = new CustomModels(registry, customProviders);
     this.avail = new Availability({
       registry,
-      redis,
       customModels: this.customModels,
       accessPolicy: this.accessPolicy,
     });
@@ -164,19 +151,8 @@ export class AuthService {
     return this.customModels.list(userId);
   }
 
-  bumpVersion(userId: string): Effect.Effect<void> {
-    if (!userId) return Effect.void;
-    return ignore(async () => {
-      const updated = await this.redis.set(versionBump(userId), "1", {
-        NX: true,
-        EX: BUMP_TTL,
-      });
-      if (!updated) return;
-      const version = await this.redis.incr(versionKey(userId));
-      if (version === 1) {
-        await this.redis.expire(versionKey(userId), VERSION_TTL);
-      }
-    });
+  bumpVersion(_userId: string): Effect.Effect<void> {
+    return Effect.void;
   }
 }
 

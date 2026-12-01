@@ -2,7 +2,6 @@ import { Config } from "effect";
 
 export type ProxyConfig = {
   databaseUrl: string;
-  redisUrl: string;
   betterAuthSecret: string;
   requestTimeoutMs: number;
   streamTimeoutMs: number;
@@ -23,7 +22,6 @@ const nodeEnv = Config.Literals(["development", "test", "production"], "NODE_ENV
 
 export const proxyConfig: Config.Config<ProxyConfig> = Config.all({
   databaseUrl: Config.NonEmptyString("DATABASE_URL"),
-  redisUrl: Config.NonEmptyString("REDIS_URL"),
   betterAuthSecret: Config.NonEmptyString("BETTER_AUTH_SECRET"),
   nodeEnv,
 }).pipe(

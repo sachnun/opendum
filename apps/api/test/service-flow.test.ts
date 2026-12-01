@@ -3,7 +3,6 @@ import type { AuthResult, AuthService, ModelValidationResult } from "@opendum/au
 import { Effect } from "effect";
 import type { Provider, ProviderRegistry } from "@opendum/providers";
 import type { Registry } from "@opendum/models/runtime";
-import type { OpendumRedis } from "@opendum/platform/redis";
 import { ProxyService } from "@opendum/api/proxy/service";
 import { Chat } from "@opendum/api/proxy/endpoints";
 import { fakes } from "@opendum/api/test/fakes";
@@ -60,13 +59,11 @@ describe("ProxyService full flow", () => {
       validateFor: () => Effect.succeed(validModel()),
       bumpVersion: () => Effect.void,
     } as unknown as AuthService;
-    const redis = { get: async () => null, set: async () => "OK", del: async () => 1, zAdd: async () => 1, zRemRangeByRank: async () => 0, expire: async () => true } as unknown as OpendumRedis;
 
     const repositories = fakes();
     const service = new ProxyService({
       database: {} as never,
       repositories,
-      redis,
       models,
       auth,
       providers,
@@ -120,7 +117,6 @@ describe("ProxyService full flow", () => {
       validateFor: () => Effect.succeed({ ...validModel(), model: "deepseek-v4.1-flash", provider: "workbuddy" }),
       bumpVersion: () => Effect.void,
     } as unknown as AuthService;
-    const redis = { get: async () => null, set: async () => "OK", del: async () => 1, zAdd: async () => 1, zRemRangeByRank: async () => 0, expire: async () => true } as unknown as OpendumRedis;
 
     const repositories = fakes();
     repositories.accounts.listEligibleAccounts.mockImplementation((params) => {
@@ -142,7 +138,6 @@ describe("ProxyService full flow", () => {
     const service = new ProxyService({
       database: {} as never,
       repositories,
-      redis,
       models,
       auth,
       providers,
