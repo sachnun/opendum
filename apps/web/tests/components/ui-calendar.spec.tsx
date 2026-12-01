@@ -73,7 +73,8 @@ describe("UiCalendar", () => {
 
   test("highlights today", () => {
     const now = today(getLocalTimeZone());
-    render(() => <Harness initial={new CalendarDate(now.year, now.month, 1)} />);
+    const initialDay = now.day === 1 ? 2 : 1;
+    render(() => <Harness initial={new CalendarDate(now.year, now.month, initialDay)} />);
 
     expect(dayButton(now.day).className).toContain("bg-accent");
   });
