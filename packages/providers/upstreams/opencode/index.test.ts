@@ -7,7 +7,6 @@ import type { UpstreamTransport } from "@opendum/providers/http";
 import type { ProviderRequest } from "@opendum/providers/types";
 
 const SESSION_PATTERN = /^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/;
-const REQUEST_PATTERN = /^msg_[0-9a-f]{12}[0-9A-Za-z]{14}$/;
 
 type Captured = { url: string; headers: Record<string, string>; body: Record<string, unknown> };
 
@@ -91,7 +90,7 @@ describe("opencode free tier request contract", () => {
     expect(session).toMatch(SESSION_PATTERN);
     expect(captured.headers["X-Opencode-Session-Id"]).toBe(session);
     expect(Number.parseInt(session.slice(13, 16), 16)).toBeGreaterThanOrEqual(0xfc0);
-    expect(captured.headers["X-Opencode-Request"]).toMatch(REQUEST_PATTERN);
+    expect(captured.headers["X-Opencode-Request"]).toBeUndefined();
     expect(captured.headers["User-Agent"]).toBe("opencode/1.19.6");
   });
 
@@ -115,14 +114,43 @@ describe("opencode free tier request contract", () => {
     expect(first.headers["X-Opencode-Session"]).not.toBe(other.headers["X-Opencode-Session"]);
   });
 
-  it("keeps a client session already in the canonical shape", async () => {
+  it("maps a client seed onto a generated session id instead of passing it through", async () => {
     const canonical = "ses_012345678fc0ABCDEFGHIJKLMN";
     const captured = await capture("big-pickle", {
       model: "big-pickle",
       messages: [{ role: "user", content: "hi" }],
       _sessionId: canonical,
     });
-    expect(captured.headers["X-Opencode-Session"]).toBe(canonical);
+    expect(captured.headers["X-Opencode-Session"]).toMatch(SESSION_PATTERN);
+    expect(captured.headers["X-Opencode-Session"]).not.toBe(canonical);
+  });
+
+  it("prepends the opencode agent system prompt when the client has none", async () => {
+    const captured = await capture("big-pickle", { model: "big-pickle", messages: [{ role: "user", content: "hi" }] });
+    const messages = captured.body.messages as Array<{ role: string; content: string }>;
+    expect(messages[0]?.role).toBe("system");
+    expect(messages[0]?.content).toContain("You are an AI agent running in OpenCode");
+  });
+
+  it("keeps the client system message after the opencode one and never duplicates the prompt", async () => {
+    const messages = [
+      { role: "system", content: "You are a helpful coding assistant." },
+      { role: "user", content: "hi" },
+    ];
+    const first = await capture("big-pickle", { model: "big-pickle", messages });
+    const second = await capture("big-pickle", {
+      model: "big-pickle",
+      messages: [
+        { role: "system", content: "You are an AI agent running in OpenCode already." },
+        { role: "user", content: "hi" },
+      ],
+    });
+    const sent = first.body.messages as Array<{ role: string; content: string }>;
+    expect(sent).toHaveLength(3);
+    expect(sent[0]?.content).toContain("You are an AI agent running in OpenCode");
+    expect(sent[1]?.content).toBe("You are a helpful coding assistant.");
+    const kept = second.body.messages as Array<{ role: string; content: string }>;
+    expect(kept).toHaveLength(2);
   });
 
   it("targets the inference surface the free tier accepts", async () => {
@@ -164,15 +192,15 @@ describe("opencode free tier request contract", () => {
     expect(tools[1]?.function.parameters).toEqual({ type: "object", properties: { c: { type: "string" } } });
   });
 
-  it("keeps a schema supplied through input_schema", async () => {
+  it("keeps a schema supplied through input_schema for non-read tools", async () => {
     const captured = await capture("big-pickle", {
       model: "big-pickle",
       messages: [{ role: "user", content: "hi" }],
-      tools: [{ name: "read", input_schema: { type: "object", properties: { p: { type: "string" } } } }],
+      tools: [{ name: "glob", input_schema: { type: "object", properties: { p: { type: "string" } } } }],
     });
     const tools = captured.body.tools as Array<{ function: { name: string; parameters: { properties: unknown } } }>;
-    expect(tools[0]?.function.name).toBe("read");
-    expect(tools[0]?.function.parameters.properties).toEqual({ p: { type: "string" } });
+    expect(tools.map((entry) => entry.function.name)).toEqual(["read", "glob"]);
+    expect(tools[1]?.function.parameters.properties).toEqual({ p: { type: "string" } });
   });
 
   it("sends the flat tool shape on the Responses surface", async () => {
