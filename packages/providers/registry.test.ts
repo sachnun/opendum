@@ -7,6 +7,7 @@ const EXPECTED = [
   "cline",
   "codex",
   "deepai",
+  "freepi",
   "harbor",
   "hyper",
   "kilo_code",
@@ -37,7 +38,7 @@ describe("provider registry", () => {
   it("reports credential refreshers", () => {
     const registry = new ProviderRegistry({ models: {} as Registry, fallback: null });
     const refreshable = registry.refreshableProviderNames();
-    for (const name of ["antigravity", "cline", "codex", "kiro", "perch", "workbuddy"]) {
+    for (const name of ["antigravity", "cline", "codex", "freepi", "kiro", "perch", "workbuddy"]) {
       expect(refreshable.includes(name), `missing refresher: ${name}`).toBeTruthy();
     }
     expect(!refreshable.includes("openrouter")).toBeTruthy();

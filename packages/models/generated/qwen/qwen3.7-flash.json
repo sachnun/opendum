@@ -1,6 +1,7 @@
 {
   "providers": [
-    "zenmux"
+    "zenmux",
+    "freepi"
   ],
   "reasoning": true,
   "reasoning_effort": [
@@ -28,6 +29,10 @@
     "cacheWrite": 0.17625
   },
   "providerConfig": {
+    "freepi": {
+      "contextWindow": 185000,
+      "maxOutputTokens": 32768
+    },
     "zenmux": {
       "upstream": "qwen/qwen3.7-flash",
       "contextWindow": 991000,

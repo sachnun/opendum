@@ -1,5 +1,8 @@
 {
   "providerConfig": {
+    "freepi": {
+      "free": true
+    },
     "zro": {
       "free": true
     }

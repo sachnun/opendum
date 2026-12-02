@@ -1,0 +1,11 @@
+{
+  "providers": [
+    "freepi"
+  ],
+  "providerConfig": {
+    "freepi": {
+      "contextWindow": 420000,
+      "maxOutputTokens": 32768
+    }
+  }
+}

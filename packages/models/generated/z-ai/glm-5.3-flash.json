@@ -5,7 +5,8 @@
     "perch",
     "nvidia_nim",
     "workbuddy",
-    "deepai"
+    "deepai",
+    "freepi"
   ],
   "reasoning": true,
   "reasoning_effort": [
@@ -43,6 +44,10 @@
     "deepai": {
       "contextWindow": 1048576,
       "maxOutputTokens": 131072
+    },
+    "freepi": {
+      "contextWindow": 420000,
+      "maxOutputTokens": 32768
     },
     "hyper": {
       "contextWindow": 1048576,
