@@ -1,7 +1,6 @@
 {
   "providers": [
-    "antigravity",
-    "deepai"
+    "antigravity"
   ],
   "aliases": [
     "gemini-4-argon-high",
@@ -47,10 +46,6 @@
       "upstream": "gemini-4-argon-medium",
       "contextWindow": 1048576,
       "maxOutputTokens": 65536
-    },
-    "deepai": {
-      "contextWindow": 1048576,
-      "maxOutputTokens": 131072
     }
   }
 }

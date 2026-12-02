@@ -1,8 +1,5 @@
 {
   "id": "beam-1.0-501b-a23b",
-  "providers": [
-    "opencode"
-  ],
   "aliases": [
     "beam",
     "beam-free",
@@ -33,12 +30,5 @@
     "input": 1.2,
     "output": 4.9,
     "cacheRead": 0.175
-  },
-  "providerConfig": {
-    "opencode": {
-      "upstream": "beam-free",
-      "contextWindow": 1048576,
-      "maxOutputTokens": 131072
-    }
   }
 }

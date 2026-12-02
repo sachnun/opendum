@@ -1,7 +1,4 @@
 {
-  "providers": [
-    "deepai"
-  ],
   "reasoning": true,
   "modalities": {
     "input": [
@@ -10,11 +7,5 @@
     "output": [
       "text"
     ]
-  },
-  "providerConfig": {
-    "deepai": {
-      "contextWindow": 524288,
-      "maxOutputTokens": 131072
-    }
   }
 }

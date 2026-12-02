@@ -1,7 +1,6 @@
 {
   "providers": [
-    "codex",
-    "deepai"
+    "codex"
   ],
   "reasoning": true
 }

@@ -5,10 +5,10 @@
   ],
   "providerConfig": {
     "kilo_code": {
-      "upstream": "particle-ai/particle-1:free"
+      "upstream": "scaledown/toolcall:free"
     },
     "openrouter": {
-      "upstream": "particle-ai/particle-1:free"
+      "upstream": "scaledown/toolcall:free"
     }
   }
 }
