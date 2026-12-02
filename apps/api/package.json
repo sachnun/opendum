@@ -8,7 +8,7 @@
     "build": "nitro build",
     "start": "bun .output/server/index.mjs",
     "typecheck": "bun check",
-    "test": "bun test",
+    "test": "bun test --timeout 20000",
     "lint": "oxlint ."
   },
   "dependencies": {

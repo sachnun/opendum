@@ -77,7 +77,7 @@ jobs:
 
       - name: Test api
         working-directory: apps/api
-        run: bun test
+        run: bun run test
 
       - name: Validate Dokku configuration
         run: |
