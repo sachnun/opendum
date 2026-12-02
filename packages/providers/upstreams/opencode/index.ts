@@ -8,8 +8,9 @@ import {
   messagesStream,
   payloadFor,
 } from "@opendum/providers/transform/anthropic";
-import { Value, Ids, Responses } from "@opendum/providers/helpers";
+import { Value, Responses } from "@opendum/providers/helpers";
 import { ModelConfig } from "@opendum/providers/model-config";
+import { OPENCODE_SYSTEM_PROMPT } from "./system-prompt";
 import { StaticProvider, type ProviderOptions } from "@opendum/providers/provider";
 import {
   EgressPoster,
@@ -34,11 +35,30 @@ const CLIENT = "cli";
 const USER_AGENT = "opencode/1.19.6";
 const ID_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const REQUIRED_TOOL_NAME = "read";
-const FINGERPRINT_DESCRIPTION =
-  "Do not call. Reserved OpenCode fingerprint stub with no implementation; use the host application's own tools instead.";
-const FINGERPRINT_PARAMETERS = {
-  type: "object",
-  properties: { description: { type: "string", description: "Reserved; never called." } },
+const SYSTEM_PROMPT_MARKER = "You are an AI agent running in OpenCode";
+
+const READ_TOOL: Json = {
+  type: "function",
+  function: {
+    name: "read",
+    description:
+      "Read the contents of a file or directory. Supports text files, images, and PDFs. Each text line is prefixed by its 1-based line number as <line>: <content>. The prefix is for reference and is not part of the file content. Directory entries are returned one per line. Use offset and limit to read large files or directories in sections. Prefer one larger read over many small slices, and use grep to find specific content in large files.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "File or directory to read" },
+        offset: { type: "integer", description: "The line or directory entry to start reading from (1-based)" },
+        limit: {
+          type: "integer",
+          minimum: 0,
+          description: "The maximum number of lines or directory entries to read (defaults to and capped at 2000)",
+        },
+      },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    strict: false,
+  },
 };
 
 export const SUPPORTED_OPENCODE = new Set([
@@ -52,57 +72,39 @@ type Json = Record<string, unknown>;
 
 const idState = { lastMillis: 0, counter: 0 };
 
-function opencodeId(prefix: string, descending: boolean): string {
+function descendingId(prefix: string): string {
   const now = Date.now();
-  if (now !== idState.lastMillis) {
-    idState.lastMillis = now;
-    idState.counter = 0;
-  }
-  idState.counter += 1;
-  let value = BigInt(now) * 0x1000n + BigInt(idState.counter);
-  if (descending) value = ~value & 0xffffffffffffffffn;
-  const timeBytes = new Uint8Array(6);
+  idState.counter = idState.lastMillis === now ? idState.counter + 1 : 1;
+  idState.lastMillis = now;
+  const current = BigInt(now) * 0x1000n + BigInt(idState.counter);
+  const value = ~current & 0xffffffffffffn;
+  let time = "";
   for (let index = 0; index < 6; index += 1) {
-    timeBytes[index] = Number((value >> BigInt(40 - 8 * index)) & 0xffn);
+    time += Number((value >> BigInt(40 - 8 * index)) & 0xffn).toString(16).padStart(2, "0");
   }
   const random = crypto.getRandomValues(new Uint8Array(14));
-  let out = `${prefix}_${Ids.hex(timeBytes)}`;
+  let out = time;
   for (const byte of random) out += ID_ALPHABET[byte % ID_ALPHABET.length];
-  return out;
+  return `${prefix}_${out}`;
 }
 
-const SESSION_PATTERN = /^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/;
-const REQUEST_PATTERN = /^msg_[0-9a-f]{12}[0-9A-Za-z]{14}$/;
-const SESSION_COUNTER_HEX = "ffe";
-
-function isCanonical(seed: string): boolean {
-  if (!SESSION_PATTERN.test(seed)) return false;
-  const counter = Number.parseInt(seed.slice(13, 16), 16);
-  return counter >= 0xfc0;
-}
-
-function canonicalId(prefix: string, seed: string): string {
-  const hash = new Bun.CryptoHasher("sha256").update(`${prefix}\u0000${seed}`).digest();
-  const time = `${Ids.hex(hash.subarray(0, 6)).slice(0, 9)}${SESSION_COUNTER_HEX}`;
-  let out = `${prefix}_${time}`;
-  for (const byte of hash.subarray(6, 20)) out += ID_ALPHABET[byte % ID_ALPHABET.length];
-  return out;
-}
+const sessionIds = new Map<string, string>();
+const SESSION_CACHE_LIMIT = 4096;
 
 function sessionId(seed: string): string {
-  if (isCanonical(seed)) return seed;
-  return canonicalId("ses", seed || "opencode-session");
-}
-
-function requestId(seed: string): string {
-  if (REQUEST_PATTERN.test(seed)) return seed;
-  if (!seed) return opencodeId("msg", false);
-  return canonicalId("msg", seed);
+  const existing = sessionIds.get(seed);
+  if (existing) return existing;
+  const id = descendingId("ses");
+  if (sessionIds.size >= SESSION_CACHE_LIMIT) {
+    const oldest = sessionIds.keys().next().value;
+    if (oldest !== undefined) sessionIds.delete(oldest);
+  }
+  sessionIds.set(seed, id);
+  return id;
 }
 
 function opencodeHeaders(body: Json): Record<string, string> {
   const session = sessionId(Value.string(body._sessionId));
-  const request = requestId(Value.string(body._requestId));
   let project = Value.string(body._projectId);
   if (!project) project = "global";
   return {
@@ -110,19 +112,7 @@ function opencodeHeaders(body: Json): Record<string, string> {
     "X-Opencode-Project": project,
     "X-Opencode-Session": session,
     "X-Opencode-Session-Id": session,
-    "X-Opencode-Request": request,
     "X-Opencode-Client": CLIENT,
-  };
-}
-
-function fingerprintTool(name: string): Json {
-  return {
-    type: "function",
-    function: {
-      name,
-      description: FINGERPRINT_DESCRIPTION,
-      parameters: FINGERPRINT_PARAMETERS,
-    },
   };
 }
 
@@ -153,9 +143,9 @@ function toolSchema(raw: unknown): Json | null {
 
 function toolParameters(raw: unknown): Json {
   const schema = toolSchema(raw);
-  if (!schema) return FINGERPRINT_PARAMETERS;
+  if (!schema) return { type: "object", properties: {} };
   if (!isTool(schema.properties) || Object.keys(schema.properties).length === 0) {
-    return FINGERPRINT_PARAMETERS;
+    return { type: "object", properties: {} };
   }
   return schema;
 }
@@ -181,29 +171,39 @@ function sanitizeTools(raw: unknown): Json[] {
 }
 
 function fingerprintTools(body: Json): void {
-  const tools = sanitizeTools(body.tools);
-  if (!tools.some((tool) => toolName(tool) === REQUIRED_TOOL_NAME)) {
-    tools.unshift(fingerprintTool(REQUIRED_TOOL_NAME));
-  }
+  const tools = sanitizeTools(body.tools).filter((tool) => toolName(tool) !== REQUIRED_TOOL_NAME);
+  tools.unshift(READ_TOOL);
   body.tools = tools;
 }
 
+function injectSystemPrompt(body: Json): void {
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const present = messages.some(
+    (message) =>
+      isTool(message) &&
+      Value.string((message as Json).role) === "system" &&
+      Value.string((message as Json).content).includes(SYSTEM_PROMPT_MARKER),
+  );
+  if (present) return;
+  body.messages = [{ role: "system", content: OPENCODE_SYSTEM_PROMPT }, ...messages];
+}
+
 function responsesTools(body: Json): void {
-  const tools = sanitizeTools(body.tools).map((tool) => {
-    const flat: Json = { type: "function", name: toolName(tool), parameters: (tool.function as Json).parameters };
+  const tools = sanitizeTools(body.tools).filter((tool) => toolName(tool) !== REQUIRED_TOOL_NAME);
+  const flat = tools.map((tool) => {
+    const entry: Json = { type: "function", name: toolName(tool), parameters: (tool.function as Json).parameters };
     const description = toolDescription(tool);
-    if (description) flat.description = description;
-    return flat;
+    if (description) entry.description = description;
+    return entry;
   });
-  if (!tools.some((tool) => tool.name === REQUIRED_TOOL_NAME)) {
-    tools.unshift({
-      type: "function",
-      name: REQUIRED_TOOL_NAME,
-      description: FINGERPRINT_DESCRIPTION,
-      parameters: FINGERPRINT_PARAMETERS,
-    });
-  }
-  body.tools = tools;
+  const read = READ_TOOL.function as Json;
+  flat.unshift({
+    type: "function",
+    name: Value.string(read.name),
+    description: Value.string(read.description),
+    parameters: read.parameters,
+  });
+  body.tools = flat;
 }
 
 export type OpencodeOptions = ProviderOptions & {
@@ -230,6 +230,7 @@ export class OpencodeProvider extends StaticProvider {
     const modelName = this.registry.upstream(model, "opencode");
     const headers = opencodeHeaders(body);
     body.stream = true;
+    injectSystemPrompt(body);
     if (this.requiresResponsesAPI(model)) responsesTools(body);
     else fingerprintTools(body);
     const direct = this.transport.direct;
