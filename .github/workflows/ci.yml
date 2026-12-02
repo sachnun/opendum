@@ -79,6 +79,9 @@ jobs:
       - name: Typecheck api
         run: bun run --filter @opendum/api typecheck
 
+      - name: Build api
+        run: bun run --filter @opendum/api build
+
       - name: Apply database migrations
         run: |
           grep -h 'CREATE EXTENSION' packages/database/drizzle/*.sql | sort -u | psql "$DATABASE_URL" -q || true

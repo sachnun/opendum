@@ -11,6 +11,7 @@ on:
       - package.json
       - bun.lock
       - CHECKS
+      - Dockerfile
   workflow_run:
     workflows:
       - Refresh Provider Models
@@ -24,9 +25,6 @@ permissions:
 concurrency:
   group: dokku-api-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  IMAGE: opendum-api
 
 jobs:
   deploy:
@@ -61,6 +59,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: main
+          fetch-depth: 0
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -85,51 +84,15 @@ jobs:
           test -n "$DOKKU_HOST"
           test -n "$DOKKU_APP"
           test -n "$DOKKU_SSH_PRIVATE_KEY"
-          test -f apps/api/Dockerfile
-
-      - name: Bundle api
-        run: bun run --filter @opendum/api build
-
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: apps/api/Dockerfile
-          platforms: linux/arm64
-          provenance: false
-          sbom: false
-          push: false
-          load: true
-          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,mode=max,scope=api
+          test -f Dockerfile
 
       - name: Deploy api to Dokku
-        env:
-          API_IMAGE: ${{ env.IMAGE }}:sha-${{ github.sha }}
-        run: |
-          set -euo pipefail
-          install -m 600 /dev/null dokku_key
-          echo "$DOKKU_SSH_PRIVATE_KEY" > dokku_key
-          set +e
-          docker image save "$API_IMAGE" | gzip | ssh -i dokku_key \
-            -o StrictHostKeyChecking=accept-new \
-            -o UserKnownHostsFile="$RUNNER_TEMP/dokku_known_hosts" \
-            "dokku@$DOKKU_HOST" "git:load-image $DOKKU_APP $API_IMAGE" 2>&1 | tee load-image.log
-          load_status=${PIPESTATUS[2]}
-          set -e
-          if grep -q "No changes detected" load-image.log; then
-            echo "Source already at this commit; rebuilding from the loaded image"
-            ssh -i dokku_key \
-              -o StrictHostKeyChecking=accept-new \
-              -o UserKnownHostsFile="$RUNNER_TEMP/dokku_known_hosts" \
-              "dokku@$DOKKU_HOST" "ps:rebuild $DOKKU_APP"
-          elif [ "$load_status" -ne 0 ]; then
-            exit "$load_status"
-          fi
+        uses: dokku/github-action@v1.10.0
+        with:
+          branch: master
+          git_remote_url: ssh://dokku@${{ vars.DOKKU_HOST }}:22/${{ vars.DOKKU_APP }}
+          git_push_flags: --force
+          ssh_private_key: ${{ secrets.DOKKU_SSH_PRIVATE_KEY }}
 
       - name: Verify deployment health
         run: |
