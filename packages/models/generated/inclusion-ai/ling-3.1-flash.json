@@ -1,6 +1,7 @@
 {
   "providers": [
-    "zenmux"
+    "zenmux",
+    "freepi"
   ],
   "aliases": [
     "inclusionai-ling-3.1-flash-1019-free",
@@ -34,6 +35,10 @@
     }
   },
   "providerConfig": {
+    "freepi": {
+      "contextWindow": 420000,
+      "maxOutputTokens": 32768
+    },
     "zenmux": {
       "upstream": "inclusionai/ling-3.1-flash",
       "contextWindow": 262144,

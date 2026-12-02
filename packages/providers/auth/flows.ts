@@ -10,6 +10,7 @@ import { codexAuth } from "@opendum/providers/auth/codex/index";
 import { kiroAuth } from "@opendum/providers/auth/kiro/index";
 import { workbuddyAuth } from "@opendum/providers/auth/workbuddy/index";
 import { zroAuth } from "@opendum/providers/auth/zro/client";
+import { freepiAuth } from "@opendum/providers/auth/freepi/client";
 import { perchAuth } from "@opendum/providers/auth/perch/index";
 import { clineAuth } from "@opendum/providers/auth/cline/index";
 import { badRequest, type AuthFailure } from "@opendum/providers/auth/failure";
@@ -126,6 +127,7 @@ export function deviceFlows(runtime: AuthRuntime): Record<DeviceProviderKey, Dev
   const workbuddy = workbuddyAuth(runtime);
   const cline = clineAuth(runtime);
   const zro = zroAuth(runtime);
+  const freepi = freepiAuth(runtime);
 
   return {
     codex: {
@@ -159,6 +161,14 @@ export function deviceFlows(runtime: AuthRuntime): Record<DeviceProviderKey, Dev
         startDeviceFlow: () => zro.startDeviceFlow(),
         pollDeviceAuth: (deviceCode, userCode, codeVerifier) =>
           zro.pollDeviceAuth(deviceCode, userCode, codeVerifier),
+      },
+    },
+    freepi: {
+      label: "FreePi",
+      emailPrefix: "freepi",
+      flow: {
+        startDeviceFlow: () => freepi.startDeviceFlow(),
+        pollDeviceAuth: (deviceCode) => freepi.pollDeviceAuth(deviceCode),
       },
     },
   };

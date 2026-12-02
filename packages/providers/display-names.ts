@@ -13,6 +13,7 @@ export const providerDisplayNames: Record<string, string> = {
   zenmux: "ZenMux",
   zro: "Zro",
   deepai: "DeepAI",
+  freepi: "FreePi",
   opencode: "Opencode",
   kilo_code: "Kilo Code",
 };

@@ -1,8 +1,13 @@
 {
   "providers": [
-    "opencode"
+    "opencode",
+    "freepi"
   ],
   "providerConfig": {
+    "freepi": {
+      "contextWindow": 420000,
+      "maxOutputTokens": 32768
+    },
     "opencode": {
       "upstream": "hy4-flash-free"
     }

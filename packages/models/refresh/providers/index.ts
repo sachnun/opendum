@@ -14,6 +14,7 @@ import { workbuddySource } from "@opendum/models/refresh/providers/workbuddy";
 import { zenmuxSource } from "@opendum/models/refresh/providers/zenmux";
 import { zroSource } from "@opendum/models/refresh/providers/zro";
 import { deepaiSource } from "@opendum/models/refresh/providers/deepai";
+import { freepiSource } from "@opendum/models/refresh/providers/freepi";
 import type { ModelSource } from "@opendum/models/refresh/sources/types";
 
 export const SOURCES: ReadonlyArray<ModelSource> = [
@@ -33,4 +34,5 @@ export const SOURCES: ReadonlyArray<ModelSource> = [
   zenmuxSource,
   zroSource,
   deepaiSource,
+  freepiSource,
 ];

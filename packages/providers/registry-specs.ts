@@ -15,6 +15,7 @@ import { PROVIDER as workbuddy } from "@opendum/providers/auth/workbuddy/constan
 import { PROVIDER as zenmux } from "@opendum/providers/auth/zenmux/constants";
 import { PROVIDER as zro } from "@opendum/providers/auth/zro/constants";
 import { PROVIDER as deepai } from "@opendum/providers/auth/deepai/constants";
+import { PROVIDER as freepi } from "@opendum/providers/auth/freepi/constants";
 
 export const PROVIDERS: ReadonlyArray<ProviderEntry> = [
   antigravity,
@@ -32,6 +33,7 @@ export const PROVIDERS: ReadonlyArray<ProviderEntry> = [
   zenmux,
   zro,
   deepai,
+  freepi,
 ] as ReadonlyArray<ProviderEntry>;
 
 export const SPECS: ReadonlyArray<ProviderSpec> = PROVIDERS.flatMap((entry) =>
