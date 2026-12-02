@@ -30,6 +30,17 @@ export function listVisibleModels(
     const availability = yield* context.auth.availability(identity.userId, identity.roamingEnabled);
 
     const enabled: Array<Record<string, unknown>> = [];
+    const pushed = new Set<string>();
+    const push = (item: Record<string, unknown>, id: string) => {
+      if (pushed.has(id)) return;
+      pushed.add(id);
+      enabled.push(item);
+    };
+    const pushQualified = (item: Record<string, unknown>, canonical: string, providers: string[]) => {
+      if (canonical.includes("/")) return;
+      for (const provider of providers) push({ ...item, id: `${provider}/${canonical}` }, `${provider}/${canonical}`);
+    };
+
     for (const item of allModels) {
       const id = typeof item.id === "string" ? item.id : "";
       const canonical = context.models.resolveAlias(id);
@@ -40,21 +51,24 @@ export function listVisibleModels(
       if (!usable) continue;
       const providers = Array.isArray(item.providers) ? (item.providers as string[]) : [];
       if (identity.accessMode === "whitelist") {
-        if (keyModelSet.has(canonical)) enabled.push(item);
-        for (const provider of providers) {
-          if (keyModelSet.has(`${provider}/${canonical}`)) {
-            enabled.push({ ...item, id: `${provider}/${canonical}` });
-          }
-        }
+        if (keyModelSet.has(canonical)) push(item, canonical);
+        pushQualified(
+          item,
+          canonical,
+          providers.filter((provider) => keyModelSet.has(`${provider}/${canonical}`))
+        );
         continue;
       }
       if (identity.accessMode === "blacklist") {
         if (keyModelSet.has(canonical)) continue;
         const remaining = providers.filter((provider) => !keyModelSet.has(`${provider}/${canonical}`));
-        enabled.push(remaining.length === providers.length ? item : { ...item, providers: remaining });
+        const filtered = remaining.length === providers.length ? item : { ...item, providers: remaining };
+        push(filtered, canonical);
+        pushQualified(filtered, canonical, remaining);
         continue;
       }
-      enabled.push(item);
+      push(item, canonical);
+      pushQualified(item, canonical, providers);
     }
 
     const customModels = yield* context.auth.list(identity.userId);
