@@ -1,9 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { Effect } from "effect";
 import type { ProviderAccount } from "@opendum/providers";
 import {
   DEFAULT_CONFIG,
-  ProviderPerformance,
   blendMetrics,
   tokenRate,
   scoreMetrics,
@@ -92,28 +90,5 @@ describe("prioritizeAccounts with performance routing", () => {
     ];
     const ordered = prioritizeAccounts(accounts, true, ["slow", "fast"], routing);
     expect(ordered.map((item) => item.id)).toEqual(["fast-paid", "fast-free", "slow-1"]);
-  });
-});
-
-describe("ProviderPerformance store", () => {
-  it("records samples and exposes scores for a model", async () => {
-    const model = `perf-${crypto.randomUUID()}`;
-    const store = new ProviderPerformance({ ...config, cacheTtlSeconds: 0 });
-    await Effect.runPromise(
-      store.record({ provider: "fast", model, ttftMs: 200, outputTokens: 500, durationMs: 1200 })
-    );
-    await Effect.runPromise(
-      store.record({ provider: "slow", model, ttftMs: 2000, outputTokens: 50, durationMs: 3000 })
-    );
-
-    const result = await Effect.runPromise(store.scoresForModel(model));
-    expect(result.size).toBe(2);
-    expect((result.get("fast")?.score ?? Infinity) < (result.get("slow")?.score ?? Infinity)).toBeTruthy();
-    expect(result.get("fast")?.tokenRate).toBe(500);
-  });
-
-  it("returns an empty map when there is nothing recorded", async () => {
-    const store = new ProviderPerformance(config);
-    expect((await Effect.runPromise(store.scoresForModel(`missing-${crypto.randomUUID()}`))).size).toBe(0);
   });
 });

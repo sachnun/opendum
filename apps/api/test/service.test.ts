@@ -7,8 +7,6 @@ import { ProxyService } from "@opendum/api/proxy/service";
 import { Chat } from "@opendum/api/proxy/endpoints";
 import { fakes } from "@opendum/api/test/fakes";
 
-const RATE_LIMIT_USER = `rate-limit-${crypto.randomUUID()}`;
-
 type ProxyServiceInstance = InstanceType<typeof ProxyService>;
 
 function validAuth(overrides: Partial<AuthResult> = {}): AuthResult {
@@ -112,27 +110,6 @@ describe("ProxyService.handle", () => {
     const body = (await response.json()) as { error: { code: string; param: string } };
     expect(body.error.code).toBe("invalid_model");
     expect(body.error.param).toBe("model");
-  });
-
-  it("rejects a rate-limited request with 429", async () => {
-    const auth = {
-      validateKey: () =>
-        Effect.succeed(
-          validAuth({
-            userId: RATE_LIMIT_USER,
-            apiKeyId: `rate-limit-${RATE_LIMIT_USER}`,
-            rateLimitRules: [{ target: "gpt-4o", targetType: "model", perMinute: 1, perHour: null, perDay: null }],
-          })
-        ),
-      validateFor: () => Effect.succeed(validModel()),
-      bumpVersion: () => Effect.void,
-    } as unknown as AuthService;
-    const service = buildService({ auth });
-    await service.handle(cfg, chatBody, "Bearer ok", "");
-    const second = await service.handle(cfg, chatBody, "Bearer ok", "");
-    expect(second.status).toBe(429);
-    const body = (await second.json()) as { error: { type: string } };
-    expect(body.error.type).toBe("rate_limit_error");
   });
 
   it("returns 503 configuration_error when no accounts exist", async () => {

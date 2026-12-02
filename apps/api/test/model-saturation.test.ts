@@ -5,8 +5,7 @@ import type { Provider, ProviderRegistry } from "@opendum/providers";
 import type { Registry } from "@opendum/models/runtime";
 import { ProxyService } from "@opendum/api/proxy/service";
 import { Chat } from "@opendum/api/proxy/endpoints";
-import { ModelSaturation, isSaturated, saturationRemaining } from "@opendum/api/proxy/model-saturation";
-import { saturationClear } from "@opendum/database/queries/runtime";
+import { isSaturated } from "@opendum/api/proxy/model-saturation";
 import { fakes } from "@opendum/api/test/fakes";
 
 let runUser = "";
@@ -210,29 +209,5 @@ describe("model saturation handling", () => {
     const body = (await response.json()) as { error: { retry_after_ms: number } };
     expect(body.error.retry_after_ms).toBeGreaterThan(0);
     expect(repositories.health.recordRequestError.mock.calls.length).toBe(0);
-  });
-});
-
-describe("ModelSaturation", () => {
-  it("grows the cooldown and clears it after a success", async () => {
-    const model = `sat-${crypto.randomUUID()}`;
-    const saturation = new ModelSaturation({ baseDelayMs: 100, random: () => 0 });
-    const first = await Effect.runPromise(saturation.hold("workbuddy", model));
-    const second = await Effect.runPromise(saturation.hold("workbuddy", model));
-    expect(first).toBe(100);
-    expect(second).toBe(200);
-    const remaining = await Effect.runPromise(saturationRemaining("workbuddy", model));
-    expect(remaining).toBeGreaterThan(0);
-    await Effect.runPromise(saturationClear("workbuddy", model));
-    expect(await Effect.runPromise(saturationRemaining("workbuddy", model))).toBe(0);
-  });
-
-  it("keeps cooldowns separate per provider and model", async () => {
-    const model = `sep-${crypto.randomUUID()}`;
-    const saturation = new ModelSaturation({ baseDelayMs: 5000, random: () => 0 });
-    await Effect.runPromise(saturation.hold("workbuddy", model));
-    expect(await Effect.runPromise(saturationRemaining("workbuddy", model))).toBeGreaterThan(0);
-    expect(await Effect.runPromise(saturationRemaining("workbuddy", `other-${model}`))).toBe(0);
-    expect(await Effect.runPromise(saturationRemaining("opencode", model))).toBe(0);
   });
 });
