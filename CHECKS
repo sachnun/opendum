@@ -1,4 +1,0 @@
-WAIT=10
-TIMEOUT=10
-ATTEMPTS=10
-/health

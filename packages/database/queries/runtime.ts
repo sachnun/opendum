@@ -1,4 +1,4 @@
-import { sql, type SQL } from "drizzle-orm";
+import { and, inArray, sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
 import { db, type DbExecutor } from "@opendum/database/client";
 import { tryDb } from "@opendum/database/errors";
@@ -128,7 +128,7 @@ export function validationCacheSet(keyHash: string, value: unknown, ttlSeconds: 
 export function validationCacheDelete(keyHashes: string[], database: Executor = db): Effect.Effect<void> {
   if (keyHashes.length === 0) return Effect.void;
   return cleanup("runtime.validationDelete", () =>
-    database.delete(apiKeyValidationCache).where(sql`${apiKeyValidationCache.keyHash} = any(${keyHashes})`)
+    database.delete(apiKeyValidationCache).where(inArray(apiKeyValidationCache.keyHash, keyHashes))
   ).pipe(Effect.asVoid);
 }
 
@@ -147,7 +147,7 @@ export function lastUsedPingInsert(apiKeyId: string, ttlSeconds: number, databas
 export function lastUsedPingDelete(apiKeyIds: string[], database: Executor = db): Effect.Effect<void> {
   if (apiKeyIds.length === 0) return Effect.void;
   return cleanup("runtime.lastUsedPingDelete", () =>
-    database.delete(apiKeyLastUsedPing).where(sql`${apiKeyLastUsedPing.apiKeyId} = any(${apiKeyIds})`)
+    database.delete(apiKeyLastUsedPing).where(inArray(apiKeyLastUsedPing.apiKeyId, apiKeyIds))
   ).pipe(Effect.asVoid);
 }
 
@@ -253,7 +253,7 @@ export function disabledModelsCacheSet(userId: string, models: string[], ttlSeco
 export function disabledModelsCacheDelete(userIds: string[], database: Executor = db): Effect.Effect<void> {
   if (userIds.length === 0) return Effect.void;
   return cleanup("runtime.disabledModelsDelete", () =>
-    database.delete(userDisabledModelsCache).where(sql`${userDisabledModelsCache.userId} = any(${userIds})`)
+    database.delete(userDisabledModelsCache).where(inArray(userDisabledModelsCache.userId, userIds))
   ).pipe(Effect.asVoid);
 }
 
@@ -423,7 +423,7 @@ export function refreshFailuresIncrement(accountId: string, ttlSeconds: number, 
 export function refreshFailuresClear(accountIds: string[], database: Executor = db): Effect.Effect<void> {
   if (accountIds.length === 0) return Effect.void;
   return cleanup("runtime.refreshFailuresClear", () =>
-    database.delete(providerRefreshFailures).where(sql`${providerRefreshFailures.accountId} = any(${accountIds})`)
+    database.delete(providerRefreshFailures).where(inArray(providerRefreshFailures.accountId, accountIds))
   ).pipe(Effect.asVoid);
 }
 
@@ -506,7 +506,7 @@ export function accountErrorListMany(accountIds: string[], limit: number, databa
     if (accountIds.length === 0) return out;
     const rows = yield* tryDb("runtime.accountErrorListMany", () =>
       database.select().from(providerAccountError)
-        .where(sql`${providerAccountError.providerAccountId} = any(${accountIds}) and ${providerAccountError.expiresAt} > now()`)
+        .where(and(inArray(providerAccountError.providerAccountId, accountIds), sql`${providerAccountError.expiresAt} > now()`))
         .orderBy(sql`${providerAccountError.createdAt} desc`)
         .limit(Math.max(0, limit))
     );
@@ -531,7 +531,7 @@ export function accountErrorListMany(accountIds: string[], limit: number, databa
 export function accountErrorDelete(accountIds: string[], database: Executor = db): Effect.Effect<void> {
   if (accountIds.length === 0) return Effect.void;
   return cleanup("runtime.accountErrorDelete", () =>
-    database.delete(providerAccountError).where(sql`${providerAccountError.providerAccountId} = any(${accountIds})`)
+    database.delete(providerAccountError).where(inArray(providerAccountError.providerAccountId, accountIds))
   ).pipe(Effect.asVoid);
 }
 

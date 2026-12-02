@@ -23,7 +23,6 @@ WORKDIR /app
 COPY --from=build /app/apps/api/.output ./.output
 COPY --from=build /app/packages/models/data ./packages/models/data
 COPY --from=build /app/packages/models/generated ./packages/models/generated
-COPY CHECKS /CHECKS
 
 ENV NODE_ENV=production
 ENV PORT=8000

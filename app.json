@@ -1,0 +1,14 @@
+{
+  "healthchecks": {
+    "web": [
+      {
+        "attempts": 10,
+        "name": "check-1",
+        "path": "/health",
+        "timeout": 10,
+        "type": "startup",
+        "wait": 10
+      }
+    ]
+  }
+}
