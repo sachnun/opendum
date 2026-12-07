@@ -12,9 +12,9 @@
     "lint": "oxlint ."
   },
   "dependencies": {
-    "@better-auth/cimd": "^1.7.28",
-    "@better-auth/mcp": "^1.7.28",
-    "@better-auth/oauth-provider": "^1.7.28",
+    "@better-auth/cimd": "^1.7.30",
+    "@better-auth/mcp": "^1.7.30",
+    "@better-auth/oauth-provider": "^1.7.30",
     "@modelcontextprotocol/server": "^2.4.0",
     "@opendum/auth": "workspace:*",
     "@opendum/database": "workspace:*",
@@ -22,10 +22,10 @@
     "@opendum/platform": "workspace:*",
     "@opendum/protocol": "workspace:*",
     "@opendum/providers": "workspace:*",
-    "@orpc/server": "1.16.1",
-    "better-auth": "^1.7.28",
+    "@orpc/server": "1.17.3",
+    "better-auth": "^1.7.30",
     "drizzle-orm": "^0.45.4",
-    "effect": "4.0.6",
+    "effect": "4.2.1",
     "h3": "^2.0.8",
     "jose": "^6.2.18",
     "zod": "^4.6.7"

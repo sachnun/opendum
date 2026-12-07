@@ -18,10 +18,10 @@
   "devDependencies": {
     "@kevinmichaelchen/oxlint-plugin-naming-convention": "^0.1.1",
     "eslint-plugin-no-comments": "^1.2.1",
-    "oxlint": "1.94.0",
+    "oxlint": "1.97.0",
     "oxlint-plugin-effect": "0.32.4",
     "oxlint-tsgolint": "^7.0.2009",
-    "wrangler": "^4.168.0"
+    "wrangler": "^4.171.1"
   },
   "trustedDependencies": [
     "esbuild",

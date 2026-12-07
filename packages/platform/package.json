@@ -21,7 +21,7 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "effect": "4.0.6",
+    "effect": "4.2.1",
     "undici": "^8.13.1",
     "@opendum/database": "workspace:*"
   },
