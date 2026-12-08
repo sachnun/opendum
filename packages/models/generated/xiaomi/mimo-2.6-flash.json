@@ -1,4 +1,7 @@
 {
+  "providers": [
+    "deepai"
+  ],
   "reasoning": true,
   "modalities": {
     "input": [
