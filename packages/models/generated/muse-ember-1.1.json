@@ -2,7 +2,8 @@
   "providers": [
     "openrouter",
     "kilo_code",
-    "opencode"
+    "opencode",
+    "harbor"
   ],
   "providerConfig": {
     "kilo_code": {
