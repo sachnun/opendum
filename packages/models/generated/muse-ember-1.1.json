@@ -5,6 +5,9 @@
     "opencode",
     "harbor"
   ],
+  "aliases": [
+    "muse-ember-1.1:free"
+  ],
   "providerConfig": {
     "kilo_code": {
       "upstream": "meta/muse-ember-1.1:free"

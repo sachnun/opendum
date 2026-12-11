@@ -1,12 +1,8 @@
 {
   "providers": [
-    "openrouter",
-    "kilo_code"
+    "openrouter"
   ],
   "providerConfig": {
-    "kilo_code": {
-      "upstream": "liquid/lfm-3-1.7b:free"
-    },
     "openrouter": {
       "upstream": "liquid/lfm-3-1.7b:free"
     }
