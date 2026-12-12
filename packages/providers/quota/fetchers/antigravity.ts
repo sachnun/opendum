@@ -37,7 +37,7 @@ export function antigravityQuota(
       headers: {
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
-        "User-Agent": `antigravity/2.39.0 ${process.platform}/${process.arch}`,
+        "User-Agent": `antigravity/2.40.0 ${process.platform}/${process.arch}`,
       },
       body: { project: projectId },
       label: "Antigravity",
