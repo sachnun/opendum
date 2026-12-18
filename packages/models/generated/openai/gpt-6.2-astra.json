@@ -1,8 +1,7 @@
 {
   "providers": [
     "codex",
-    "kiro",
-    "deepai"
+    "kiro"
   ],
   "reasoning": true
 }

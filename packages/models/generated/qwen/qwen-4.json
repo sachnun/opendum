@@ -1,0 +1,10 @@
+{
+  "providers": [
+    "deepai"
+  ],
+  "providerConfig": {
+    "deepai": {
+      "upstream": "qwen-4-35b-a3b"
+    }
+  }
+}

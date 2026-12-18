@@ -1,8 +1,12 @@
 {
   "providers": [
-    "openrouter"
+    "openrouter",
+    "kilo_code"
   ],
   "providerConfig": {
+    "kilo_code": {
+      "upstream": "~recursive/flint-latest:free"
+    },
     "openrouter": {
       "upstream": "~recursive/flint-latest:free"
     }

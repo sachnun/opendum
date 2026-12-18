@@ -1,8 +1,5 @@
 {
   "id": "llama-3.2-1b",
-  "providers": [
-    "workers_ai"
-  ],
   "aliases": [
     "llama-3.2"
   ],
@@ -22,12 +19,5 @@
   "cost": {
     "input": 0.135,
     "output": 0.5
-  },
-  "providerConfig": {
-    "workers_ai": {
-      "upstream": "@cf/meta/llama-3.2-1b-instruct",
-      "contextWindow": 60000,
-      "maxOutputTokens": 60000
-    }
   }
 }

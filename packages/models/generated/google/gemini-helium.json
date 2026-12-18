@@ -1,0 +1,15 @@
+{
+  "providers": [
+    "antigravity"
+  ],
+  "reasoning": true,
+  "modalities": {
+    "input": [
+      "text",
+      "image"
+    ],
+    "output": [
+      "text"
+    ]
+  }
+}

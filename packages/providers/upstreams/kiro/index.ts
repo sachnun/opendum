@@ -72,7 +72,7 @@ export class KiroProvider extends OAuthProvider {
           "Content-Type": "application/x-amz-json-1.0",
           Accept: "application/json",
           "x-amz-target": "AmazonCodeWhispererService.GetUsageLimits",
-          "User-Agent": "KiroIDE-1.4.154",
+          "User-Agent": "KiroIDE-1.7.54",
         },
         body: JSON.stringify({ origin: "AI_EDITOR" }),
       })

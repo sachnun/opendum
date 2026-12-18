@@ -1,22 +1,13 @@
 {
   "providers": [
-    "openrouter",
-    "kilo_code",
-    "opencode",
-    "harbor"
+    "opencode"
   ],
   "aliases": [
     "muse-ember-1.1:free"
   ],
   "providerConfig": {
-    "kilo_code": {
-      "upstream": "meta/muse-ember-1.1:free"
-    },
     "opencode": {
       "upstream": "muse-ember-1.1-free"
-    },
-    "openrouter": {
-      "upstream": "meta/muse-ember-1.1:free"
     }
   }
 }

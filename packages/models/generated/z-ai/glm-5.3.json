@@ -3,7 +3,8 @@
     "hyper",
     "workbuddy",
     "zro",
-    "deepai"
+    "deepai",
+    "openrouter"
   ],
   "reasoning": true,
   "reasoning_effort": [
@@ -43,6 +44,9 @@
     "hyper": {
       "contextWindow": 1000000,
       "maxOutputTokens": 128000
+    },
+    "openrouter": {
+      "upstream": "z-ai/glm-5.3:free"
     },
     "workbuddy": {
       "contextWindow": 1048576,

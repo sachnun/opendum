@@ -1,8 +1,5 @@
 {
   "id": "deepseek-r1-distill-qwen-32b",
-  "providers": [
-    "workers_ai"
-  ],
   "aliases": [
     "@cf-deepseek-ai-deepseek-r1-distill-qwen-32b",
     "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
@@ -16,10 +13,5 @@
     "output": [
       "text"
     ]
-  },
-  "providerConfig": {
-    "workers_ai": {
-      "upstream": "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b"
-    }
   }
 }

@@ -1,8 +1,5 @@
 {
   "id": "qwen3-30b-a3b",
-  "providers": [
-    "workers_ai"
-  ],
   "aliases": [
     "@cf-qwen-qwen3-30b-a3b-fp8",
     "@cf/qwen/qwen3-30b-a3b-fp8",
@@ -46,13 +43,6 @@
     "artificialAnalysis": {
       "index": 7.5,
       "estimated": true
-    }
-  },
-  "providerConfig": {
-    "workers_ai": {
-      "upstream": "@cf/qwen/qwen3-30b-a3b-fp8",
-      "contextWindow": 32768,
-      "maxOutputTokens": 32768
     }
   }
 }

@@ -1,8 +1,5 @@
 {
   "id": "nemotron-3-super-120b-a12b",
-  "providers": [
-    "workers_ai"
-  ],
   "aliases": [
     "@cf-nvidia-nemotron-3-120b-a12b",
     "@cf/nvidia/nemotron-3-120b-a12b",
@@ -39,13 +36,6 @@
     "artificialAnalysis": {
       "index": 12.8,
       "estimated": false
-    }
-  },
-  "providerConfig": {
-    "workers_ai": {
-      "upstream": "@cf/nvidia/nemotron-3-120b-a12b",
-      "contextWindow": 256000,
-      "maxOutputTokens": 256000
     }
   }
 }

@@ -4,7 +4,7 @@
   ],
   "providerConfig": {
     "kilo_code": {
-      "upstream": "reflection/beam-contributor"
+      "upstream": "upstage/solar-mini-4-5-free"
     }
   }
 }
