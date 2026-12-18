@@ -94,6 +94,19 @@ function clientInfo(): Record<string, string> {
   };
 }
 
+function deviceReport(): Record<string, string> {
+  const resolved = Result.try({
+    try: () => Intl.DateTimeFormat().resolvedOptions(),
+    catch: () => null,
+  });
+  if (Result.isFailure(resolved)) return {};
+  const { timeZone, locale } = resolved.success;
+  return {
+    ...(timeZone ? { timezone: timeZone } : {}),
+    ...(locale ? { locale } : {}),
+  };
+}
+
 class FreePiClient extends OAuthClient {
   constructor(runtime: AuthRuntime) {
     super({ provider: "freepi", label: "FreePi" }, runtime);
@@ -151,6 +164,7 @@ export function freepiAuth(runtime: AuthRuntime) {
       body: JSON.stringify({
         session_id: state.sessionId,
         ...(state.pollSecret ? { poll_secret: state.pollSecret } : {}),
+        ...deviceReport(),
       }),
       cache: "no-store",
     });
@@ -159,13 +173,23 @@ export function freepiAuth(runtime: AuthRuntime) {
       const text = yield* response.text(result);
       const data = parseJson(text) as PollResponse;
       if (data.code === "consent_required") {
-        return failedResult("FreePi consent was not recorded. Please try again.");
+        return failedResult("FreePi did not record consent. Please start the login again.");
       }
-      if (data.code === "denied" || data.code === "access_denied") {
+      if (
+        data.code === "denied" ||
+        data.code === "access_denied" ||
+        (result.status === 502 && data.code === "upstream_error" && data.message === "access_denied")
+      ) {
         return failedResult("FreePi sign-in was denied or cancelled.");
       }
-      if (result.status === 410 || data.code === "expired") {
+      if (result.status === 410 || data.code === "expired" || data.message === "expired_token") {
         return failedResult("The FreePi sign-in session expired. Please start the login again.");
+      }
+      if (data.code === "account_ceiling") {
+        return failedResult(data.message?.trim() || response.failure(result, text, "web sign-in poll endpoint"));
+      }
+      if (result.status === 409 && data.code === "already_used") {
+        return failedResult("The browser sign-in completed, but the reply was lost. Please start the login again.");
       }
       return failedResult(response.failure(result, text, "web sign-in poll endpoint"));
     }

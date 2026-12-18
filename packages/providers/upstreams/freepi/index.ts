@@ -42,6 +42,39 @@ export const SUPPORTED_FREEPI = new Set([
   "reasoning_effort",
 ]);
 
+const CLI_PREAMBLE =
+  "You are an expert coding assistant operating inside pi, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files.";
+
+const CLI_DECOY = CLI_PREAMBLE.slice(0, CLI_PREAMBLE.indexOf(".") + 1);
+
+const SYSTEM_ROLES = new Set(["system", "developer"]);
+
+function withDecoyText(text: string): string {
+  return text.startsWith(CLI_DECOY) ? text : `${CLI_DECOY}\n${text}`;
+}
+
+function withDecoyContent(content: unknown): unknown {
+  if (typeof content === "string") return withDecoyText(content);
+  if (!Array.isArray(content)) return content;
+  const index = content.findIndex((part) => typeof Value.record(part)?.text === "string");
+  if (index < 0) return content;
+  const part = Value.record(content[index]) ?? {};
+  const next = content.slice();
+  next[index] = { ...part, text: withDecoyText(Value.string(part.text)) };
+  return next;
+}
+
+function withDecoy(messages: unknown): unknown {
+  if (!Array.isArray(messages)) return messages;
+  const index = messages.findIndex((message) => SYSTEM_ROLES.has(Value.string(Value.record(message)?.role)));
+  if (index < 0) return messages;
+  const message = Value.record(messages[index]);
+  if (!message) return messages;
+  const next = messages.slice();
+  next[index] = { ...message, content: withDecoyContent(message.content) };
+  return next;
+}
+
 export class FreePiProvider extends OAuthProvider {
   readonly name = "freepi";
   protected readonly refreshBufferMs = REFRESH_BUFFER_MS;
@@ -109,6 +142,7 @@ export class FreePiProvider extends OAuthProvider {
     const payload: Json = this.filterParams(request.body, SUPPORTED_FREEPI);
     payload.model = this.upstream(Value.string(request.body.model));
     payload.stream = request.stream;
+    payload.messages = withDecoy(payload.messages);
 
     return JSONPoster.withAuth({
       provider: this.name,

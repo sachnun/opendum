@@ -50,7 +50,7 @@ describe("freepi device flow", () => {
     expect(captured[0]?.url).toBe("https://api.freepi.ai/auth/connect/start");
     expect(captured[0]?.body).toMatchObject({
       consent_version: "4",
-      client: { cli_version: "0.6.28" },
+      client: { cli_version: "0.6.35" },
     });
     expect(captured[0]?.headers["x-freepi-signin-exp"]).toBe("1");
     expect(started.userCode).toBe("QPVE-2DPQ");
@@ -67,7 +67,7 @@ describe("freepi device flow", () => {
     );
     const result = await Effect.runPromise(approved.pollDeviceAuth(started.deviceCode));
     expect(captured[1]?.url).toBe("https://api.freepi.ai/auth/connect/poll");
-    expect(captured[1]?.body).toEqual({ session_id: "session-1", poll_secret: "secret-1" });
+    expect(captured[1]?.body).toMatchObject({ session_id: "session-1", poll_secret: "secret-1" });
     expect(isFailed(result)).toBe(false);
     if (!isPending(result) && !isFailed(result)) {
       expect(result.email).toBe("user@example.com");
@@ -109,5 +109,28 @@ describe("freepi device flow", () => {
     );
     expect(isFailed(denied)).toBe(true);
     if (isFailed(denied)) expect(denied.error).toContain("denied");
+  });
+
+  it("reports a lost reply and an account ceiling as failures", async () => {
+    const started = await Effect.runPromise(
+      freepiAuth(
+        runtime(() => Response.json({ session_id: "session-1", connect_url: "https://freepi.ai/connect" }))
+      ).startDeviceFlow()
+    );
+    const lost = await Effect.runPromise(
+      freepiAuth(runtime(() => Response.json({ code: "already_used" }, { status: 409 }))).pollDeviceAuth(
+        started.deviceCode
+      )
+    );
+    expect(isFailed(lost)).toBe(true);
+    if (isFailed(lost)) expect(lost.error).toContain("reply was lost");
+
+    const ceiling = await Effect.runPromise(
+      freepiAuth(
+        runtime(() => Response.json({ code: "account_ceiling", message: "Too many accounts" }, { status: 403 }))
+      ).pollDeviceAuth(started.deviceCode)
+    );
+    expect(isFailed(ceiling)).toBe(true);
+    if (isFailed(ceiling)) expect(ceiling.error).toBe("Too many accounts");
   });
 });

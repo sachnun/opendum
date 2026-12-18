@@ -71,7 +71,7 @@ describe("FreePiProvider.makeRequest", () => {
     expect(captured[0]?.url).toBe(`${API_BASE_URL}/chat/completions`);
     const headers = captured[0]?.init?.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer token-1");
-    expect(headers["x-client-version"]).toBe("0.6.28");
+    expect(headers["x-client-version"]).toBe("0.6.35");
     expect(headers["x-session-id"]).toBeTruthy();
 
     const payload = JSON.parse(String(captured[0]?.init?.body)) as Record<string, unknown>;
@@ -79,5 +79,66 @@ describe("FreePiProvider.makeRequest", () => {
     expect(payload.stream).toBe(true);
     expect(payload.temperature).toBe(0.2);
     expect("unsupported" in payload).toBe(false);
+  });
+
+  it("prepends the CLI decoy sentence to the system prompt", async () => {
+    const captured: Captured[] = [];
+    await Effect.runPromise(
+      provider({ body: "{}" }, captured).makeRequest({
+        account,
+        credentials: "token-1",
+        body: {
+          model: "freepi/particle",
+          messages: [
+            { role: "system", content: "You are a helpful agent." },
+            { role: "user", content: "hi" },
+          ],
+        },
+        stream: false,
+      })
+    );
+
+    const payload = JSON.parse(String(captured[0]?.init?.body)) as { messages: Array<Record<string, unknown>> };
+    expect(payload.messages[0]?.content).toBe(
+      "You are an expert coding assistant operating inside pi, a coding agent harness.\nYou are a helpful agent."
+    );
+  });
+
+  it("keeps an existing decoy, developer roles and part based prompts intact", async () => {
+    const decoy = "You are an expert coding assistant operating inside pi, a coding agent harness.";
+    const captured: Captured[] = [];
+    await Effect.runPromise(
+      provider({ body: "{}" }, captured).makeRequest({
+        account,
+        credentials: "token-1",
+        body: {
+          model: "freepi/particle",
+          messages: [
+            { role: "developer", content: [{ type: "text", text: `${decoy}\nAlready here.` }] },
+            { role: "user", content: "hi" },
+          ],
+        },
+        stream: false,
+      })
+    );
+
+    const payload = JSON.parse(String(captured[0]?.init?.body)) as { messages: Array<Record<string, unknown>> };
+    expect(payload.messages[0]?.content).toEqual([{ type: "text", text: `${decoy}\nAlready here.` }]);
+  });
+
+  it("leaves messages without a system prompt untouched", async () => {
+    const messages = [{ role: "user", content: "hi" }];
+    const captured: Captured[] = [];
+    await Effect.runPromise(
+      provider({ body: "{}" }, captured).makeRequest({
+        account,
+        credentials: "token-1",
+        body: { model: "freepi/particle", messages },
+        stream: false,
+      })
+    );
+
+    const payload = JSON.parse(String(captured[0]?.init?.body)) as { messages: unknown };
+    expect(payload.messages).toEqual(messages);
   });
 });

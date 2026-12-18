@@ -10,7 +10,7 @@ export const CONNECT_POLL_PATH = "/auth/connect/poll";
 export const ME_PATH = "/me";
 export const CATALOG_PATH = "/client-version";
 
-export const CLIENT_VERSION = "0.6.28";
+export const CLIENT_VERSION = "0.6.35";
 export const CONSENT_VERSION = "4";
 
 export const DEVICE_EXPIRY = 1800;
