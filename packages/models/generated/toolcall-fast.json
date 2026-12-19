@@ -1,8 +1,12 @@
 {
   "providers": [
-    "openrouter"
+    "openrouter",
+    "kilo_code"
   ],
   "providerConfig": {
+    "kilo_code": {
+      "upstream": "scaledown/toolcall-fast:free"
+    },
     "openrouter": {
       "upstream": "scaledown/toolcall-fast:free"
     }
