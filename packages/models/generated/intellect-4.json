@@ -1,0 +1,14 @@
+{
+  "providers": [
+    "openrouter",
+    "kilo_code"
+  ],
+  "providerConfig": {
+    "kilo_code": {
+      "upstream": "prime-intellect/intellect-4:free"
+    },
+    "openrouter": {
+      "upstream": "prime-intellect/intellect-4:free"
+    }
+  }
+}
