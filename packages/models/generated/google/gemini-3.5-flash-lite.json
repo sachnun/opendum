@@ -1,0 +1,11 @@
+{
+  "providers": [
+    "clixad"
+  ],
+  "providerConfig": {
+    "clixad": {
+      "contextWindow": 1048576,
+      "maxOutputTokens": 32768
+    }
+  }
+}

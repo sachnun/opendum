@@ -1,7 +1,8 @@
 {
   "providers": [
     "antigravity",
-    "zenmux"
+    "zenmux",
+    "clixad"
   ],
   "aliases": [
     "gemini-3.8-flash-high",
@@ -47,6 +48,10 @@
       "upstream": "gemini-3.8-flash-tiered",
       "contextWindow": 1048576,
       "maxOutputTokens": 65536
+    },
+    "clixad": {
+      "contextWindow": 1048576,
+      "maxOutputTokens": 32768
     },
     "zenmux": {
       "upstream": "google/gemini-3.8-flash",

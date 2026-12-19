@@ -16,6 +16,7 @@ import { PROVIDER as zenmux } from "@opendum/providers/auth/zenmux/constants";
 import { PROVIDER as zro } from "@opendum/providers/auth/zro/constants";
 import { PROVIDER as deepai } from "@opendum/providers/auth/deepai/constants";
 import { PROVIDER as freepi } from "@opendum/providers/auth/freepi/constants";
+import { PROVIDER as clixad } from "@opendum/providers/auth/clixad/constants";
 
 export const PROVIDERS: ReadonlyArray<ProviderEntry> = [
   antigravity,
@@ -34,6 +35,7 @@ export const PROVIDERS: ReadonlyArray<ProviderEntry> = [
   zro,
   deepai,
   freepi,
+  clixad,
 ] as ReadonlyArray<ProviderEntry>;
 
 export const SPECS: ReadonlyArray<ProviderSpec> = PROVIDERS.flatMap((entry) =>
