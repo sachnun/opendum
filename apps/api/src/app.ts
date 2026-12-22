@@ -1,14 +1,25 @@
-import { Hyper, redirect } from "@hyper/core";
+import {
+  Hyper,
+  redirect,
+  type BunRouteHandler,
+  type BunRoutes,
+  type HyperApp,
+} from "@hyper/core";
 import { Effect } from "effect";
 import { MAX_REQUEST_BODY_BYTES } from "@opendum/api/config";
 import { proxyContext } from "@opendum/api/context";
 import { handleInference } from "@opendum/api/handlers/inference";
 import { handleModels } from "@opendum/api/handlers/models";
-import { internalResponse, jsonResponse, notFound, unknownEndpoint } from "@opendum/api/handlers/errors";
+import { internalResponse, notFound, unknownEndpoint } from "@opendum/api/handlers/errors";
 import { Chat, Messages, Responses, type Adapter } from "@opendum/api/proxy/endpoints";
+import { contextStorage } from "@hyper/context-storage";
+import { health } from "@hyper/health";
 import { hyperLog } from "@hyper/log";
-import { httpMiddleware, httpPlugin, rawRequest } from "@opendum/api/src/plugins/http";
+import { corsPlugin, finalizeCors } from "@opendum/api/src/plugins/cors";
+import { cspPlugin, finalizeCsp } from "@opendum/api/src/plugins/csp";
+import { httpPlugin, rawRequest, withCacheHeaders } from "@opendum/api/src/plugins/http";
 import { installShutdownHandlers, lifecyclePlugin, warmup } from "@opendum/api/src/plugins/lifecycle";
+import { requestIdPlugin } from "@opendum/api/src/plugins/request-id";
 import startAuth from "@opendum/api/src/routes/auth-start";
 import handoffAuth from "@opendum/api/src/routes/auth-handoff";
 import { serveAuth } from "@opendum/api/src/routes/auth-handler";
@@ -28,10 +39,6 @@ function rawRoute(handler: RequestHandler): RouteHandler {
 
 function registerAll(app: Hyper, path: string, handler: RouteHandler): void {
   app.get(path, handler).post(path, handler).put(path, handler).patch(path, handler).delete(path, handler);
-}
-
-function serveHealth(): Response {
-  return jsonResponse({ status: "ok" });
 }
 
 function serveFallback(request: Request): Response {
@@ -93,12 +100,15 @@ const app = new Hyper({
     requestTimeoutMs: 0,
   },
 })
-  .use(httpMiddleware)
+  .use(corsPlugin)
+  .use(cspPlugin)
   .use(httpPlugin)
+  .use(contextStorage())
+  .use(requestIdPlugin)
   .use(hyperLog({ service: "opendum-api" }))
   .use(lifecyclePlugin)
+  .use(health({ path: "/health", livenessPath: false, readinessPath: false }))
   .get("/", () => redirect("/v1", 308))
-  .get("/health", () => serveHealth())
   .get("/v1/models", ({ req }) => serveModels(req))
   .post("/v1/chat/completions", ({ req, body }) => serveInference(req, body, chat))
   .post("/v1/responses", ({ req, body }) => serveInference(req, body, responses))
@@ -116,6 +126,70 @@ registerAll(app, "/v1", requestRoute(serveFallback));
 registerAll(app, "/v1/", requestRoute(serveFallback));
 registerAll(app, "/v1/*", requestRoute(serveFallback));
 registerAll(app, "/*", requestRoute(serveFallback));
+
+function finalizeResponse(request: Request, response: Response): Response | Promise<Response> {
+  const cached = withCacheHeaders(request, response);
+  const cspResult = finalizeCsp(request, cached);
+  if (cspResult instanceof Promise) return cspResult.then((next) => finalizeCors(request, next));
+  return finalizeCors(request, cspResult);
+}
+
+function wrapRouteHandler(handler: BunRouteHandler): BunRouteHandler {
+  return (request) => {
+    const result = handler(request);
+    if (result instanceof Response) return finalizeResponse(request, result);
+    return result.then((response) => finalizeResponse(request, response));
+  };
+}
+
+function wrapRouteEntry(entry: Response | BunRouteHandler): Response | BunRouteHandler {
+  if (entry instanceof Response) return (request) => finalizeResponse(request, entry.clone());
+  return wrapRouteHandler(entry);
+}
+
+function wrapRoutes(routes: BunRoutes): BunRoutes {
+  const wrapped: BunRoutes = {};
+  for (const [path, value] of Object.entries(routes)) {
+    if (typeof value === "function" || value instanceof Response) {
+      wrapped[path] = wrapRouteEntry(value);
+      continue;
+    }
+    const methods: Record<string, Response | BunRouteHandler> = {};
+    for (const [method, entry] of Object.entries(value)) {
+      methods[method] = wrapRouteEntry(entry);
+    }
+    wrapped[path] = methods;
+  }
+  return wrapped;
+}
+
+function wrapApp(built: HyperApp): HyperApp {
+  return {
+    ...built,
+    routes: wrapRoutes(built.routes),
+    fetch: (request: Request) => {
+      const result = built.fetch(request);
+      if (result instanceof Response) return finalizeResponse(request, result);
+      return result.then((response) => finalizeResponse(request, response));
+    },
+  };
+}
+
+function lazyWrapApp(app: Hyper): () => HyperApp {
+  const rawBuild = app.build.bind(app);
+  let wrapped: HyperApp | undefined;
+  return () => {
+    wrapped ??= wrapApp(rawBuild());
+    return wrapped;
+  };
+}
+
+const buildWrapped = lazyWrapApp(app);
+app.build = buildWrapped;
+Object.defineProperty(app, "fetch", {
+  configurable: true,
+  value: (request: Request) => buildWrapped().fetch(request),
+});
 
 if (import.meta.main) {
   warmup();

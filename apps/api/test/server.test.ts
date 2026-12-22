@@ -9,8 +9,19 @@ describe("routes", () => {
   it("reports health", async () => {
     const response = await request("/health");
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: "ok" });
+    const body = (await response.json()) as { status: string; uptimeMs: number; checks: Record<string, unknown> };
+    expect(body.status).toBe("ok");
+    expect(body.checks).toEqual({});
+    expect(body.uptimeMs).toBeGreaterThanOrEqual(0);
     expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("propagates request IDs", async () => {
+    const incoming = await request("/", { headers: { "x-request-id": "req-test-123" } });
+    expect(incoming.headers.get("x-request-id")).toBe("req-test-123");
+
+    const generated = await request("/");
+    expect(generated.headers.get("x-request-id")).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it("redirects the root to /v1", async () => {
@@ -46,13 +57,17 @@ describe("http behavior", () => {
     expect(response.headers.get("access-control-allow-origin")).toBe("https://opendum.com");
     expect(response.headers.get("access-control-allow-credentials")).toBe("true");
     expect(response.headers.get("access-control-expose-headers")).toBe("www-authenticate, x-provider-account-id");
-    expect(response.headers.get("vary")).toContain("origin");
+    expect(response.headers.get("vary")?.toLowerCase()).toContain("origin");
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
   });
 
   it("answers CORS preflight requests", async () => {
     const response = await request("/v1/chat/completions", {
       method: "OPTIONS",
-      headers: { origin: "http://localhost:3000" },
+      headers: {
+        origin: "http://localhost:3000",
+        "access-control-request-method": "POST",
+      },
     });
     expect(response.status).toBe(204);
     expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3000");
@@ -60,6 +75,7 @@ describe("http behavior", () => {
     expect(response.headers.get("access-control-allow-headers")).toBe("content-type, authorization");
     expect(response.headers.get("access-control-max-age")).toBe("86400");
     expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
   });
 
   it("does not allow unknown origins", async () => {
@@ -67,6 +83,18 @@ describe("http behavior", () => {
       headers: { origin: "https://evil.example" },
     });
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("keeps CORS and cache headers on error responses", async () => {
+    const response = await request("/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://opendum.com" },
+      body: "not json",
+    });
+    expect(response.status).toBe(400);
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://opendum.com");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
   });
 
   it("rejects invalid JSON on inference paths with the endpoint envelope", async () => {
@@ -96,7 +124,10 @@ describe("http behavior", () => {
   it("declares model listing cache headers", async () => {
     const response = await request("/v1/models", {
       method: "OPTIONS",
-      headers: { origin: "https://opendum.com" },
+      headers: {
+        origin: "https://opendum.com",
+        "access-control-request-method": "GET",
+      },
     });
     expect(response.headers.get("cache-control")).toBe("private, max-age=30, stale-while-revalidate=60");
     expect(response.headers.get("vary")).toContain("authorization");

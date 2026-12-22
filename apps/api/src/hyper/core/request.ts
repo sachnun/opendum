@@ -15,6 +15,7 @@ import {
   DEFAULT_BODY_LIMIT_BYTES,
   PrototypePollutionError,
   assertNoProtoKeys,
+  CONSTRUCTOR_KEY,
   isForbiddenJsonKey,
 } from "./security.ts"
 
@@ -41,6 +42,39 @@ function jsonSafeReviver(key: string, value: unknown): unknown {
 export interface ReadBodyOptions {
   readonly maxBytes?: number
   readonly rejectProtoKeys?: boolean
+}
+
+/** Read a request body as raw bytes honoring the byte limit. */
+export async function readBytesBody(
+  req: Request,
+  opts: ReadBodyOptions = {},
+): Promise<Uint8Array<ArrayBuffer>> {
+  const max = opts.maxBytes ?? DEFAULT_BODY_LIMIT_BYTES
+  if (!req.body) return new Uint8Array(0)
+  const declared = Number(req.headers.get("content-length") ?? 0)
+  if (declared > max) throw payloadTooLarge(declared, max)
+
+  const chunks: Uint8Array[] = []
+  let total = 0
+  const reader = req.body.getReader()
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > max) throw payloadTooLarge(total, max)
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return out
 }
 
 /**
@@ -118,7 +152,7 @@ export async function parseJsonBody(req: Request, opts: ReadBodyOptions = {}): P
   const needsGuard =
     checkProto &&
     (text.includes("__proto__") ||
-      text.includes("constructor") ||
+      text.includes(CONSTRUCTOR_KEY) ||
       text.includes("prototype") ||
       text.includes("\\u"))
 
@@ -162,9 +196,20 @@ export async function parseBodyAuto(req: Request, opts: ReadBodyOptions = {}): P
     return out
   }
   if (ct.startsWith("multipart/form-data")) {
-    return req.formData()
+    const bytes = await readBytesBody(req, opts)
+    try {
+      return await new Response(bytes, { headers: { "content-type": rawCt } }).formData()
+    } catch (e) {
+      throw new HyperError({
+        status: 400,
+        code: "invalid_form_data",
+        message: "Request body is not valid multipart/form-data.",
+        fix: "Send a multipart body whose boundary matches the Content-Type header.",
+        cause: e,
+      })
+    }
   }
-  return req.arrayBuffer()
+  return (await readBytesBody(req, opts)).buffer
 }
 
 function payloadTooLarge(got: number, max: number): HyperError {
@@ -173,6 +218,6 @@ function payloadTooLarge(got: number, max: number): HyperError {
     code: "payload_too_large",
     message: `Request body is ${got} bytes, limit is ${max}.`,
     why: "Bodies exceed Hyper's configured maxBytes.",
-    fix: "Increase the limit on the route via `.body(schema, { maxBytes })` or trim the payload.",
+    fix: "Send a smaller payload, or raise the limit via `app({ security: { bodyLimitBytes } })`.",
   })
 }
