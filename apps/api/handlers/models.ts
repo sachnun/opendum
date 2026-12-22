@@ -1,13 +1,12 @@
 import { Effect } from "effect";
-import type { H3Event } from "h3";
 import type { ProxyContext } from "@opendum/api/proxy/context";
 import { listVisibleModels, type ModelIdentity } from "@opendum/api/handlers/model-listing";
 import { internalResponse, jsonResponse } from "@opendum/api/handlers/errors";
 
-export async function handleModels(event: H3Event, context: ProxyContext): Promise<Response> {
+export async function handleModels(request: Request, context: ProxyContext): Promise<Response> {
   return Effect.runPromise(
     Effect.gen(function* () {
-      const authHeader = event.req.headers.get("authorization") ?? event.req.headers.get("x-api-key") ?? "";
+      const authHeader = request.headers.get("authorization") ?? request.headers.get("x-api-key") ?? "";
 
       const identity: ModelIdentity = { userId: "", accessMode: "all", accessList: [], roamingEnabled: false };
 

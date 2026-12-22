@@ -1,0 +1,486 @@
+/**
+ * app() — builds a HyperApp from routes, groups, plugins, env, decorate.
+ *
+ * Performance architecture (Bun 1.5 JIT + AOT):
+ * - Concrete monomorphic classes (`RequestContext`, `CompiledRoute`,
+ *   `HookPlugins`, `BootedState`) with every field initialized in constructors
+ *   so `bun compile` AOT compiles reads to fixed-offset struct loads and can
+ *   stack-allocate non-escaping contexts.
+ * - Zero-Promise synchronous fast path when boot is warm and the handler
+ *   returns synchronously (returns `Response` directly to `Bun.serve`).
+ * - Zero-context-allocation fast path when a route has no schemas/middleware
+ *   and `handler.length === 0`.
+ * - Every Bun-compatible route (static + pure `:param`) is mounted directly
+ *   onto `Bun.serve({ routes })`, consuming Bun's native Rust HTTP router and
+ *   `req.params` with zero JS URL parsing or trie walk.
+ * - Shared coarse timeout wheel for >=1s timeouts (zero per-request
+ *   `setTimeout`/`clearTimeout` syscalls) and zero timers for sync handlers.
+ * - Single-slot prebaked Response pointer check in `finalizeFast()` (zero
+ *   native `Headers.has()` FFI calls on Hyper helper / coerced responses).
+ */
+
+import { buildBunRoutes } from "./bun-routes.ts"
+import { RequestContext } from "./context.ts"
+import { type ContextBlueprint, resolveStaticContext } from "./decorate.ts"
+import {
+  BootedState,
+  CompiledRoute,
+  HookPlugins,
+  checkMethodOverride,
+  dispatchFullAsync,
+  finalizeFast,
+  finalizeSlow,
+  handleErrorSync,
+  hasBody,
+  methodOverrideRejected,
+  notFoundRouteResponse,
+} from "./dispatch.ts"
+import { parseEnv, withEnv } from "./env.ts"
+import {
+  type ClientManifest,
+  type MCPManifest,
+  type OpenAPIManifest,
+  type OpenAPIManifestConfig,
+  toClientManifest,
+  toMCPManifest,
+  toOpenAPI,
+} from "./projection.ts"
+import { coerce } from "./response.ts"
+import { EMPTY_PARAMS, Router } from "./router.ts"
+import { DEFAULT_SECURITY } from "./security.ts"
+import { type StandardSchemaV1, isThenable } from "./standard-schema.ts"
+import { withTimeout } from "./timeout.ts"
+import type {
+  AppConfig,
+  AppContext,
+  HandlerReturn,
+  HttpMethod,
+  HyperApp,
+  HyperPlugin,
+  InvokeInput,
+  InvokeResult,
+  PlainRouterConfig,
+  Route,
+  RouteGroup,
+  SecurityDefaults,
+  TestOverrides,
+} from "./types.ts"
+import { extractPathname, isHttpsUrl } from "./url.ts"
+
+export function app(config: AppConfig = {}): HyperApp {
+  const security: SecurityDefaults = {
+    headers: config.security?.headers ?? DEFAULT_SECURITY.headers,
+    bodyLimitBytes: config.security?.bodyLimitBytes ?? DEFAULT_SECURITY.bodyLimitBytes,
+    rejectProtoKeys: config.security?.rejectProtoKeys ?? DEFAULT_SECURITY.rejectProtoKeys,
+    serverHeader: false,
+    rejectMethodOverride:
+      config.security?.rejectMethodOverride ?? DEFAULT_SECURITY.rejectMethodOverride,
+    requestTimeoutMs: config.security?.requestTimeoutMs ?? DEFAULT_SECURITY.requestTimeoutMs,
+    hstsEnv: config.security?.hstsEnv ?? DEFAULT_SECURITY.hstsEnv,
+  }
+
+  // Collect and compile routes.
+  const allRoutes: Route[] = []
+  if (config.routes) {
+    for (let i = 0; i < config.routes.length; i++) allRoutes.push(config.routes[i]!)
+  }
+  if (config.groups) {
+    for (let i = 0; i < config.groups.length; i++) {
+      const g = config.groups[i]!
+      const built: RouteGroup =
+        typeof (g as { _buildGroup?: unknown })._buildGroup === "function"
+          ? (g as unknown as { _buildGroup: () => RouteGroup })._buildGroup()
+          : (g as RouteGroup)
+      for (let j = 0; j < built.routes.length; j++) allRoutes.push(built.routes[j]!)
+    }
+  }
+  if (config.router) {
+    collectPlainRouter(config.router, allRoutes)
+  }
+
+  const plugins: readonly HyperPlugin[] = config.plugins ?? []
+  const routeTransforms: Array<(route: Route) => Route> = []
+  let hasBootPlugins = false
+  for (let i = 0; i < plugins.length; i++) {
+    const p = plugins[i]!
+    if (p.transformRoute !== undefined) routeTransforms.push(p.transformRoute)
+    if (p.context !== undefined || p.build !== undefined) hasBootPlugins = true
+  }
+  if (routeTransforms.length > 0) {
+    for (let i = 0; i < allRoutes.length; i++) {
+      let r = allRoutes[i]!
+      for (let j = 0; j < routeTransforms.length; j++) {
+        r = routeTransforms[j]!(r)
+      }
+      allRoutes[i] = r
+    }
+  }
+
+  const compiledRoutes: CompiledRoute[] = new Array(allRoutes.length)
+  for (let i = 0; i < allRoutes.length; i++) {
+    compiledRoutes[i] = new CompiledRoute(allRoutes[i]!, security)
+  }
+
+  // Build JS fallback router lazily on first fetch() so Bun-native servers pay
+  // zero trie/map memory and zero route-splitting cost at startup.
+  let routerCache: Router<CompiledRoute> | null = null
+  const getRouter = (): Router<CompiledRoute> => {
+    if (routerCache === null) {
+      const r = new Router<CompiledRoute>()
+      for (let i = 0; i < compiledRoutes.length; i++) r.add(compiledRoutes[i]!)
+      routerCache = r
+    }
+    return routerCache
+  }
+
+  // Eager sync boot when no env, decorators, or boot plugins are present.
+  const hooks = new HookPlugins(plugins)
+  const decorators = config.decorate ?? []
+  const derives = config.derive ?? []
+  const hasDerives = derives.length > 0
+  const envRequired = config.env?.schema !== undefined
+  const blueprint: ContextBlueprint = { decorators, derives }
+
+  let bootedPromise: Promise<BootedState> | null = null
+  let bootedError: unknown = null
+  let bootedCache: BootedState | null =
+    !envRequired && decorators.length === 0 && !hasBootPlugins
+      ? new BootedState({}, {}, noopAsync, blueprint)
+      : null
+
+  const boot = async (): Promise<BootedState> => {
+    const envLayers: StandardSchemaV1[] = []
+    if (config.env?.schema) envLayers.push(config.env.schema as StandardSchemaV1)
+    const env = await parseEnv(envLayers, config.env?.source)
+
+    const { ctx: staticCtx, dispose } = await resolveStaticContext(blueprint, env)
+
+    for (let i = 0; i < plugins.length; i++) {
+      const p = plugins[i]!
+      if (p.context) {
+        const added = await p.context(env)
+        if (added && typeof added === "object") {
+          for (const [k, v] of Object.entries(added as Record<string, unknown>)) {
+            staticCtx[k] = v
+          }
+        }
+      }
+      const onBuild = p.build
+      if (onBuild) await onBuild(instance)
+    }
+
+    return new BootedState(env, staticCtx, dispose, blueprint)
+  }
+
+  const ensureBootedAsync = async (): Promise<BootedState> => {
+    if (bootedCache !== null) return bootedCache
+    if (bootedError !== null) throw bootedError
+    if (bootedPromise === null) {
+      bootedPromise = boot().then(
+        (s) => {
+          bootedCache = s
+          return s
+        },
+        (e) => {
+          bootedError = e
+          throw e
+        },
+      )
+    }
+    return bootedPromise
+  }
+
+  const rejectMethodOverride = security.rejectMethodOverride
+  const useHeaders = security.headers
+  const hstsEnv = security.hstsEnv
+  const bodyLimitBytes = security.bodyLimitBytes
+  const rejectProtoKeys = security.rejectProtoKeys
+  const hasLifecycleHooks = hooks.hasBefore || hooks.hasAfter || hooks.hasOnError
+
+  const dispatchMatched = (
+    cr: CompiledRoute,
+    params: Record<string, string>,
+    req: Request,
+    https: boolean,
+    booted: BootedState,
+  ): Response | Promise<Response> => {
+    if (!hasLifecycleHooks && !hasDerives && !cr.hasAnyInput) {
+      try {
+        const out = cr.zeroArg
+          ? (cr.handler as unknown as () => HandlerReturn | Promise<HandlerReturn>)()
+          : cr.handler(new RequestContext(req, params, booted.staticCtx as unknown as AppContext))
+        if (isThenable<HandlerReturn>(out)) {
+          const p = cr.timeoutMs > 0 ? withTimeout(out, cr.timeoutMs) : Promise.resolve(out)
+          return p.then(
+            (val) =>
+              finalizeFast(
+                coerce(val, useHeaders),
+                https,
+                useHeaders,
+                hstsEnv,
+                cr.routeOverrides,
+                cr.hasMiddleware,
+              ),
+            (e) => handleErrorSync(e, https, useHeaders, hstsEnv),
+          )
+        }
+        return finalizeFast(
+          coerce(out, useHeaders),
+          https,
+          useHeaders,
+          hstsEnv,
+          cr.routeOverrides,
+          cr.hasMiddleware,
+        )
+      } catch (e) {
+        return handleErrorSync(e, https, useHeaders, hstsEnv)
+      }
+    }
+
+    return dispatchFullAsync(
+      cr,
+      params,
+      req,
+      https,
+      booted,
+      hooks,
+      hasDerives,
+      useHeaders,
+      hstsEnv,
+      bodyLimitBytes,
+      rejectProtoKeys,
+    )
+  }
+
+  const dispatchWithEnv = (
+    cr: CompiledRoute,
+    params: Record<string, string>,
+    req: Request,
+    https: boolean,
+    booted: BootedState,
+  ): Response | Promise<Response> => {
+    if (!envRequired) return dispatchMatched(cr, params, req, https, booted)
+    return withEnv(booted.env, () => dispatchMatched(cr, params, req, https, booted))
+  }
+
+  const fetch = (req: Request): Response | Promise<Response> => {
+    const rawUrl = req.url
+    const https = isHttpsUrl(rawUrl)
+
+    if (bootedCache === null) {
+      return ensureBootedAsync().then(
+        (b) => fetchWarm(req, rawUrl, https, b),
+        (e) => handleErrorSync(e, https, useHeaders, hstsEnv),
+      )
+    }
+    return fetchWarm(req, rawUrl, https, bootedCache)
+  }
+
+  const fetchWarm = (
+    req: Request,
+    rawUrl: string,
+    https: boolean,
+    booted: BootedState,
+  ): Response | Promise<Response> => {
+    const qIdx = rawUrl.indexOf("?")
+    if (rejectMethodOverride) {
+      const bad = checkMethodOverride(req, rawUrl, qIdx)
+      if (bad !== null) {
+        return finalizeSlow(methodOverrideRejected(bad), https, useHeaders, hstsEnv, null)
+      }
+    }
+
+    if (hooks.hasPreRoute) {
+      return runPreRouteThenFetch(req, rawUrl, qIdx, https, booted)
+    }
+
+    return matchAndDispatch(req, rawUrl, qIdx, https, booted)
+  }
+
+  const runPreRouteThenFetch = async (
+    req: Request,
+    rawUrl: string,
+    qIdx: number,
+    https: boolean,
+    booted: BootedState,
+  ): Promise<Response> => {
+    for (let i = 0; i < hooks.preRoute.length; i++) {
+      const r = await hooks.preRoute[i]!({ req })
+      if (r instanceof Response) {
+        return finalizeSlow(r, https, useHeaders, hstsEnv, null)
+      }
+    }
+    return matchAndDispatch(req, rawUrl, qIdx, https, booted)
+  }
+
+  const matchAndDispatch = (
+    req: Request,
+    rawUrl: string,
+    qIdx: number,
+    https: boolean,
+    booted: BootedState,
+  ): Response | Promise<Response> => {
+    const pathname = extractPathname(rawUrl, qIdx)
+    const method = req.method
+    const router = getRouter()
+
+    const staticHit = router.findStatic(method, pathname)
+    if (staticHit !== null) {
+      return dispatchWithEnv(staticHit, EMPTY_PARAMS, req, https, booted)
+    }
+
+    const match = router.find(method as HttpMethod, pathname)
+    if (match === null) {
+      return finalizeSlow(notFoundRouteResponse(method, pathname), https, useHeaders, hstsEnv, null)
+    }
+    return dispatchWithEnv(match.route, match.params, req, https, booted)
+  }
+
+  const routes = buildBunRoutes(
+    compiledRoutes,
+    fetch,
+    () => bootedCache,
+    ensureBootedAsync,
+    dispatchWithEnv,
+    hooks,
+    hasLifecycleHooks,
+    hasDerives,
+    envRequired,
+    rejectMethodOverride,
+    useHeaders,
+    hstsEnv,
+    bodyLimitBytes,
+    rejectProtoKeys,
+  )
+
+  const invoke = async (input: InvokeInput): Promise<InvokeResult> => {
+    const rawPath = input.path.startsWith("/") ? input.path : `/${input.path}`
+    const resolvedPath = input.params
+      ? rawPath.replace(/:([A-Za-z0-9_]+)/g, (_, k: string) => {
+          const v = input.params?.[k]
+          if (v === undefined) throw new Error(`invoke: missing path param :${k}`)
+          return encodeURIComponent(v)
+        })
+      : rawPath
+    const url = new URL(`http://local${resolvedPath}`)
+    if (input.query) {
+      for (const [k, v] of Object.entries(input.query)) {
+        if (v !== undefined) url.searchParams.set(k, String(v))
+      }
+    }
+    const init: RequestInit = {
+      method: input.method,
+      ...(input.headers ? { headers: input.headers } : {}),
+      ...(input.body !== undefined && hasBody(input.method)
+        ? {
+            body: typeof input.body === "string" ? input.body : JSON.stringify(input.body),
+            headers: {
+              "content-type": "application/json",
+              ...(input.headers ?? {}),
+            },
+          }
+        : {}),
+    }
+    const req = new Request(url, init)
+    const res = await fetch(req)
+    const ct = res.headers.get("content-type") ?? ""
+    const data = ct.includes("application/json") ? await res.json() : await res.text()
+    return { status: res.status, data, headers: res.headers }
+  }
+
+  const toOpenAPIFn = (cfg: OpenAPIManifestConfig = {}): OpenAPIManifest =>
+    toOpenAPI(allRoutes, cfg)
+  const toMCPFn = (): MCPManifest => toMCPManifest(allRoutes)
+  const toClientFn = (): ClientManifest => toClientManifest(allRoutes)
+
+  let disposed = false
+  const dispose = async (): Promise<void> => {
+    if (disposed) return
+    disposed = true
+    if (bootedCache !== null) {
+      await bootedCache.dispose()
+    }
+    for (let i = plugins.length - 1; i >= 0; i--) {
+      const fn = plugins[i]?.dispose
+      if (fn !== undefined) {
+        try {
+          await fn()
+        } catch (err) {
+          console.error(`hyper: plugin "${plugins[i]!.name}" dispose failed:`, err)
+        }
+      }
+    }
+  }
+
+  const instance: HyperApp = {
+    fetch,
+    routes,
+    routeList: Object.freeze([...allRoutes]),
+    invoke,
+    toOpenAPI: toOpenAPIFn,
+    toMCPManifest: toMCPFn,
+    toClientManifest: toClientFn,
+    __config: config,
+    test: (overrides = {}) => makeTestApp(config, overrides),
+    dispose,
+  }
+  return instance
+}
+
+function collectPlainRouter(router: PlainRouterConfig, out: Route[]): void {
+  for (const v of Object.values(router)) {
+    if (
+      typeof v === "object" &&
+      v !== null &&
+      typeof (v as { handler?: unknown }).handler === "function" &&
+      typeof (v as { method?: unknown }).method === "string" &&
+      typeof (v as { path?: unknown }).path === "string"
+    ) {
+      out.push(v as Route)
+    } else if (typeof v === "object" && v !== null) {
+      collectPlainRouter(v as PlainRouterConfig, out)
+    }
+  }
+}
+
+function makeTestApp(base: AppConfig, overrides: TestOverrides): HyperApp {
+  const env: AppConfig["env"] | undefined = base.env
+    ? {
+        ...base.env,
+        source: { ...(base.env.source ?? {}), ...(overrides.env ?? {}) },
+      }
+    : overrides.env !== undefined
+      ? { source: { ...overrides.env } }
+      : base.env
+
+  const addDecorators = toArray(overrides.decorate)
+  const decorate =
+    addDecorators.length > 0 ? [...(base.decorate ?? []), ...addDecorators] : base.decorate
+
+  const addDerives = toArray(overrides.derive)
+  const derive = addDerives.length > 0 ? [...(base.derive ?? []), ...addDerives] : base.derive
+
+  let plugins = base.plugins ?? []
+  if (overrides.plugins) {
+    const { skip = [], replace = {}, add = [] } = overrides.plugins
+    plugins = plugins
+      .filter((p) => !skip.includes(p.name))
+      .map((p) => replace[p.name] ?? p)
+      .concat(add)
+  }
+
+  return app({
+    ...base,
+    ...(env !== undefined && { env }),
+    ...(decorate !== undefined && { decorate }),
+    ...(derive !== undefined && { derive }),
+    plugins,
+  })
+}
+
+function toArray<T>(x: T | readonly T[] | undefined): readonly T[] {
+  if (x === undefined) return []
+  return Array.isArray(x) ? (x as readonly T[]) : [x as T]
+}
+
+async function noopAsync(): Promise<void> {}

@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
-import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { Chat } from "@opendum/api/proxy/endpoints";
 import { listVisibleModels } from "@opendum/api/handlers/model-listing";
 import { parseJsonObject, runOutcome } from "@opendum/api/mcp/run";
-import { DATA_OUTPUT, JSON_RECORD, READ_ONLY, WRITE, isRecord, jsonResult, textError, type ToolEnv } from "@opendum/api/mcp/tools/shared";
+import { createError } from "@hyper/core";
+import { raise } from "@opendum/platform/raise";
+import { JSON_RECORD, isRecord, type ToolEnv, type ToolRegistrar } from "@opendum/api/mcp/tools/shared";
 
 const DEFAULT_MODEL_LIMIT = 50;
 const MAX_MODEL_LIMIT = 200;
@@ -18,13 +19,6 @@ const CHAT_MESSAGE = z.object({
   tool_calls: z.array(JSON_RECORD).optional(),
 });
 
-const CHAT_OUTPUT = z.object({
-  id: z.string().nullable(),
-  model: z.string().nullable(),
-  usage: JSON_RECORD.nullable(),
-  message: JSON_RECORD.nullable(),
-});
-
 function stringOrNull(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
@@ -35,42 +29,23 @@ function errorMessageOf(payload: Record<string, unknown>): string {
   return "unknown error";
 }
 
-function assistantTextOf(message: Record<string, unknown>): string {
-  const parts: string[] = [];
-  const content = message.content;
-  if (typeof content === "string") {
-    if (content.trim()) parts.push(content);
-  } else if (Array.isArray(content)) {
-    for (const part of content) {
-      if (isRecord(part) && part.type === "text" && typeof part.text === "string" && part.text.trim()) {
-        parts.push(part.text);
-      }
-    }
-  }
-  const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
-  for (const callPart of toolCalls) {
-    if (isRecord(callPart) && isRecord(callPart.function) && typeof callPart.function.name === "string") {
-      parts.push(`Tool call requested: ${callPart.function.name}`);
-    }
-  }
-  return parts.length > 0 ? parts.join("\n\n") : "(empty assistant message)";
-}
-
-async function chatResult(response: Response): Promise<CallToolResult> {
+async function chatResult(response: Response): Promise<Record<string, unknown>> {
   const payload = parseJsonObject(await response.text());
   if (!response.ok) {
-    return textError(`opendum chat request failed with status ${response.status}: ${errorMessageOf(payload)}`);
+    raise(
+      createError({
+        status: 500,
+        message: `opendum chat request failed with status ${response.status}: ${errorMessageOf(payload)}`,
+      })
+    );
   }
   const choice = Array.isArray(payload.choices) ? payload.choices[0] : undefined;
   const message = isRecord(choice) && isRecord(choice.message) ? choice.message : {};
   return {
-    content: [{ type: "text", text: assistantTextOf(message) }],
-    structuredContent: {
-      id: stringOrNull(payload.id),
-      model: stringOrNull(payload.model),
-      usage: isRecord(payload.usage) ? payload.usage : null,
-      message,
-    },
+    id: stringOrNull(payload.id),
+    model: stringOrNull(payload.model),
+    usage: isRecord(payload.usage) ? payload.usage : null,
+    message,
   };
 }
 
@@ -85,7 +60,7 @@ type ChatArgs = {
   params?: Record<string, unknown>;
 };
 
-async function chatTool(env: ToolEnv, args: ChatArgs): Promise<CallToolResult> {
+async function chatTool(env: ToolEnv, args: ChatArgs): Promise<Record<string, unknown>> {
   const payload: Record<string, unknown> = { ...args.params };
   payload.model = args.model;
   payload.messages = args.system ? [{ role: "system", content: args.system }, ...args.messages] : [...args.messages];
@@ -105,21 +80,19 @@ async function chatTool(env: ToolEnv, args: ChatArgs): Promise<CallToolResult> {
     ),
     "run chat completion"
   );
-  if (!outcome.ok) return textError(outcome.message);
+  if (!outcome.ok) raise(createError({ status: 500, message: outcome.message }));
   return outcome.value;
 }
 
-export function registerGatewayTools(server: McpServer, env: ToolEnv): void {
+export function registerGatewayTools(server: ToolRegistrar, env: ToolEnv): void {
   server.registerTool(
     "gateway_health_read",
     {
       title: "Gateway health",
       description:
         "Read gateway health. Checks whether the opendum gateway is serving requests.\n\nUse when: check whether opendum is reachable.\nRisk: read. HTTP: GET /health.",
-      outputSchema: z.object({ ok: z.boolean() }),
-      annotations: READ_ONLY,
     },
-    async () => ({ content: [{ type: "text", text: "ok" }], structuredContent: { ok: true } })
+    async () => ({ ok: true })
   );
 
   server.registerTool(
@@ -132,21 +105,16 @@ export function registerGatewayTools(server: McpServer, env: ToolEnv): void {
         query: z.string().optional().describe("Substring filter on the model id"),
         limit: z.number().int().min(1).max(MAX_MODEL_LIMIT).optional(),
       }),
-      outputSchema: z.object({ total: z.number(), models: z.array(JSON_RECORD) }),
-      annotations: READ_ONLY,
     },
     async ({ query, limit }) => {
       const outcome = await runOutcome(listVisibleModels(env.context, env.identity), "list models");
-      if (!outcome.ok) return textError(outcome.message);
+      if (!outcome.ok) raise(createError({ status: 500, message: outcome.message }));
       const needle = (query ?? "").toLowerCase();
       const filtered = needle
         ? outcome.value.filter((item) => typeof item.id === "string" && item.id.toLowerCase().includes(needle))
         : outcome.value;
       const models = filtered.slice(0, limit ?? DEFAULT_MODEL_LIMIT);
-      return {
-        content: [{ type: "text", text: JSON.stringify(models, null, 2) }],
-        structuredContent: { total: models.length, models },
-      };
+      return { total: models.length, models };
     }
   );
 
@@ -157,21 +125,24 @@ export function registerGatewayTools(server: McpServer, env: ToolEnv): void {
       description:
         "Read one model: serving providers, context limit, modalities, reasoning and vision support, cost. Resolves aliases.\n\nUse when: inspect a model id from models_list before calling it.\nNote: Use model ids exactly as returned by models_list.\nRisk: read.",
       inputSchema: z.object({ model: z.string().min(1) }),
-      outputSchema: JSON_RECORD,
-      annotations: READ_ONLY,
     },
     async ({ model }) => {
       const canonical = env.context.models.resolveAlias(model);
       const item = env.context.models.openAiModels().find((candidate) => candidate.id === canonical);
       if (!item) {
-        return textError(`Unknown model "${model}". Use models_list to see available models.`);
+        raise(
+          createError({
+            status: 404,
+            message: `Unknown model "${model}". Use models_list to see available models.`,
+          })
+        );
       }
       const info: Record<string, unknown> = { ...item, requested: model, id: canonical };
       const family = env.context.models.modelFamily(canonical);
       if (family) info.family = family;
       const cost = env.context.models.modelCost(canonical);
       if (cost) info.cost = cost;
-      return { content: [{ type: "text", text: JSON.stringify(info, null, 2) }], structuredContent: info };
+      return info;
     }
   );
 
@@ -188,13 +159,11 @@ export function registerGatewayTools(server: McpServer, env: ToolEnv): void {
         cachedTokens: z.number().int().min(0).optional(),
         cacheWriteTokens: z.number().int().min(0).optional(),
       }),
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
     },
     async (args) => {
       const canonical = env.context.models.resolveAlias(args.model);
       const cost = env.context.models.modelCost(canonical);
-      if (!cost) return textError(`No cost information for model "${args.model}".`);
+      if (!cost) raise(createError({ status: 404, message: `No cost information for model "${args.model}".` }));
       const inputTokens = args.inputTokens ?? 0;
       const outputTokens = args.outputTokens ?? 0;
       const cachedTokens = args.cachedTokens ?? 0;
@@ -215,7 +184,7 @@ export function registerGatewayTools(server: McpServer, env: ToolEnv): void {
         rawPoints,
         estimatedPoints: Math.max(1, Math.ceil(rawPoints)),
       };
-      return jsonResult(estimate);
+      return estimate;
     }
   );
 
@@ -235,8 +204,6 @@ export function registerGatewayTools(server: McpServer, env: ToolEnv): void {
         tool_choice: z.union([z.string(), JSON_RECORD]).optional(),
         params: JSON_RECORD.optional().describe("Extra OpenAI-compatible request parameters"),
       }),
-      outputSchema: CHAT_OUTPUT,
-      annotations: WRITE,
     },
     (args) => chatTool(env, args)
   );

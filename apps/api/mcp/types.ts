@@ -1,4 +1,5 @@
 import type { AuthService } from "@opendum/auth";
+import type { ModelIdentity } from "@opendum/api/handlers/model-listing";
 import type { ProxyService } from "@opendum/api/proxy/service";
 import type { Registry } from "@opendum/models/runtime";
 import type * as accountsService from "@opendum/api/web/services/accounts";
@@ -88,4 +89,17 @@ export type McpContext = {
   auth: McpAuth;
   service: McpService;
   web: McpWebServices;
+};
+
+export type McpAuthInfo = {
+  token: string;
+  clientId: string;
+  scopes: string[];
+  expiresAt?: number;
+  extra?: Record<string, unknown>;
+};
+
+export type McpRequestAuth = {
+  identity: ModelIdentity;
+  authHeader: string;
 };

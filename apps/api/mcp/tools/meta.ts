@@ -1,6 +1,5 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { DATA_OUTPUT, READ_ONLY, jsonResult, type ToolEnv } from "@opendum/api/mcp/tools/shared";
+import type { ToolEnv, ToolRegistrar } from "@opendum/api/mcp/tools/shared";
 
 type FindEntry = { name: string; summary: string; keywords: string };
 
@@ -83,7 +82,7 @@ function findEntries(query: string): Array<{ name: string; summary: string; scor
   return scored;
 }
 
-export function registerMetaTools(server: McpServer, env: ToolEnv): void {
+export function registerMetaTools(server: ToolRegistrar, env: ToolEnv): void {
   server.registerTool(
     "find_operations",
     {
@@ -94,10 +93,8 @@ export function registerMetaTools(server: McpServer, env: ToolEnv): void {
         query: z.string().min(1).max(500),
         limit: z.number().int().min(1).max(50).optional().default(10),
       }),
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
     },
-    async (args) => jsonResult({ tools: findEntries(args.query.toLowerCase()).slice(0, args.limit ?? 10) })
+    async (args) => ({ tools: findEntries(args.query.toLowerCase()).slice(0, args.limit ?? 10) })
   );
 
   server.registerTool(
@@ -106,16 +103,13 @@ export function registerMetaTools(server: McpServer, env: ToolEnv): void {
       title: "Server context",
       description:
         "Read MCP server context: server identity, tool inventory, and the authenticated user scope.\n\nUse when: orient before exploring; confirm which tools exist.\nRisk: read.",
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
     },
-    async () =>
-      jsonResult({
-        server: "opendum-mcp",
-        version: "0.2.0",
-        userId: env.identity.userId || null,
-        toolCount: FIND_INDEX.length,
-        tools: FIND_INDEX.map((entry) => entry.name),
-      })
+    async () => ({
+      server: "opendum-mcp",
+      version: "0.2.0",
+      userId: env.identity.userId || null,
+      toolCount: FIND_INDEX.length,
+      tools: FIND_INDEX.map((entry) => entry.name),
+    })
   );
 }

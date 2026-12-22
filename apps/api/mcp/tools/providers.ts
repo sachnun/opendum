@@ -1,6 +1,5 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { DATA_OUTPUT, DESTRUCTIVE, READ_ONLY, WRITE, call, jsonResult, needsUser, type ToolEnv } from "@opendum/api/mcp/tools/shared";
+import { call, needsUser, type ToolEnv, type ToolRegistrar } from "@opendum/api/mcp/tools/shared";
 
 const SLUG = z.string().trim().toLowerCase().min(1).describe("Custom provider slug");
 
@@ -20,21 +19,18 @@ const CUSTOM_MODEL = z.object({
     .optional(),
 });
 
-export function registerProviderTools(server: McpServer, env: ToolEnv): void {
+export function registerProviderTools(server: ToolRegistrar, env: ToolEnv): void {
   server.registerTool(
     "providers_list",
     {
       title: "List custom providers",
       description:
         "List the user's custom OpenAI-compatible providers with base URL, enabled state, and model counts.\n\nUse when: manage third-party endpoints behind the gateway.\nRisk: read.",
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
     },
     async () => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("list custom providers", env.context.web.customProviders.listCustomProviders(guard.userId));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 
@@ -50,14 +46,11 @@ export function registerProviderTools(server: McpServer, env: ToolEnv): void {
         baseUrl: z.string().trim().min(1).max(500),
         extraHeaders: z.record(z.string(), z.string()).optional(),
       }),
-      outputSchema: DATA_OUTPUT,
-      annotations: WRITE,
     },
     async (args) => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("create custom provider", env.context.web.customProviders.createCustomProvider(guard.userId, args));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 
@@ -74,14 +67,11 @@ export function registerProviderTools(server: McpServer, env: ToolEnv): void {
         extraHeaders: z.record(z.string(), z.string()).optional(),
         enabled: z.boolean().optional(),
       }),
-      outputSchema: DATA_OUTPUT,
-      annotations: WRITE,
     },
     async (args) => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("update custom provider", env.context.web.customProviders.updateCustomProvider(guard.userId, args));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 
@@ -92,14 +82,11 @@ export function registerProviderTools(server: McpServer, env: ToolEnv): void {
       description:
         "Delete a custom provider and its stored model config.\n\nUse when: remove a third-party endpoint entirely.\nRisk: destructive.",
       inputSchema: z.object({ slug: SLUG }),
-      outputSchema: DATA_OUTPUT,
-      annotations: DESTRUCTIVE,
     },
     async (args) => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("delete custom provider", env.context.web.customProviders.deleteCustomProvider(guard.userId, args.slug));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 
@@ -114,14 +101,11 @@ export function registerProviderTools(server: McpServer, env: ToolEnv): void {
         token: z.string().trim().min(1),
         name: z.string().trim().max(120).optional(),
       }),
-      outputSchema: DATA_OUTPUT,
-      annotations: WRITE,
     },
     async (args) => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("connect custom provider", env.context.web.customProviders.connectCustom(guard.userId, args.slug, args.token, args.name));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 
@@ -132,14 +116,11 @@ export function registerProviderTools(server: McpServer, env: ToolEnv): void {
       description:
         "Fetch the model list from a custom provider's endpoint and upsert it into opendum.\n\nUse when: refresh a custom provider's models after the upstream changes.\nRisk: write.",
       inputSchema: z.object({ slug: SLUG, token: z.string().trim().optional() }),
-      outputSchema: DATA_OUTPUT,
-      annotations: WRITE,
     },
     async (args) => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("sync custom models", env.context.web.customProviders.syncCustomModels(guard.userId, args.slug, args.token));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 
@@ -154,14 +135,11 @@ export function registerProviderTools(server: McpServer, env: ToolEnv): void {
         extraHeaders: z.record(z.string(), z.string()).optional(),
         token: z.string().trim().optional(),
       }),
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
     },
     async (args) => {
-      const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
+      needsUser(env);
       const result = await call("preview custom models", env.context.web.customProviders.previewCustomModels(args));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 
@@ -172,14 +150,11 @@ export function registerProviderTools(server: McpServer, env: ToolEnv): void {
       description:
         "Upsert model configs (upstream mapping, tiers, authless, flags) for a custom provider.\n\nUse when: hand-tune which upstream model each opendum id resolves to.\nRisk: write.",
       inputSchema: z.object({ slug: SLUG, models: z.array(CUSTOM_MODEL).min(1).max(500) }),
-      outputSchema: DATA_OUTPUT,
-      annotations: WRITE,
     },
     async (args) => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("upsert custom models", env.context.web.customProviders.upsertCustomModels(guard.userId, args.slug, args.models));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 
@@ -190,14 +165,11 @@ export function registerProviderTools(server: McpServer, env: ToolEnv): void {
       description:
         "Delete one model config from a custom provider.\n\nUse when: hide a single upstream model from the gateway.\nRisk: destructive.",
       inputSchema: z.object({ slug: SLUG, modelId: z.string().trim().min(1).max(120) }),
-      outputSchema: DATA_OUTPUT,
-      annotations: DESTRUCTIVE,
     },
     async (args) => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("delete custom model", env.context.web.customProviders.deleteCustomModel(guard.userId, args.slug, args.modelId));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 }

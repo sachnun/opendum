@@ -1,25 +1,21 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { DATA_OUTPUT, READ_ONLY, call, jsonResult, needsUser, type ToolEnv } from "@opendum/api/mcp/tools/shared";
+import { call, needsUser, type ToolEnv, type ToolRegistrar } from "@opendum/api/mcp/tools/shared";
 
 const PERIOD = z.enum(["5m", "15m", "30m", "1h", "6h", "24h", "7d", "30d", "90d"]);
 const FILTER = z.union([PERIOD, z.object({ from: z.string().min(1), to: z.string().min(1) })]);
 
-export function registerAnalyticsTools(server: McpServer, env: ToolEnv): void {
+export function registerAnalyticsTools(server: ToolRegistrar, env: ToolEnv): void {
   server.registerTool(
     "analytics_overview_read",
     {
       title: "Analytics overview",
       description:
         "Read a 24h usage overview: requests, tokens, errors, success rate, average duration.\n\nUse when: quick health-of-usage snapshot.\nRisk: read.",
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
     },
     async () => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("read analytics overview", env.context.web.analytics.getAnalyticsOverview(guard.userId));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 
@@ -34,14 +30,11 @@ export function registerAnalyticsTools(server: McpServer, env: ToolEnv): void {
         apiKeyId: z.string().trim().min(1).optional(),
         includeSeries: z.boolean().optional(),
       }),
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
     },
     async (args) => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("read analytics data", env.context.web.analytics.getAnalyticsData(guard.userId, args));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 
@@ -55,14 +48,11 @@ export function registerAnalyticsTools(server: McpServer, env: ToolEnv): void {
         filter: FILTER.optional(),
         apiKeyId: z.string().trim().min(1).optional(),
       }),
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
     },
     async (args) => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("read analytics series", env.context.web.analytics.getAnalyticsSeries(guard.userId, args));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 
@@ -73,14 +63,11 @@ export function registerAnalyticsTools(server: McpServer, env: ToolEnv): void {
       description:
         "List raw usage log rows for a period (provider, model, status, tokens, duration), newest first, up to 100 rows.\n\nUse when: audit individual requests; find expensive or failing calls.\nRisk: read.",
       inputSchema: z.object({ range: PERIOD.default("30d") }),
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
     },
     async (args) => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("list usage rows", env.context.web.analytics.getUsageRows(guard.userId, args));
-      return "value" in result ? jsonResult(result.value) : result.error;
+      return result;
     }
   );
 }

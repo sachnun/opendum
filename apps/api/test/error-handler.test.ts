@@ -1,15 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import { HTTPError, mockEvent } from "h3";
-import errorHandler from "@opendum/api/error";
-import { errorEnvelope, formatPath, inferencePath } from "@opendum/api/handlers/errors";
-
-const fallback = () => ({ status: 500 });
-
-function unhandled(message: string): HTTPError {
-  const error = new HTTPError(message);
-  Object.defineProperty(error, "unhandled", { value: true });
-  return error;
-}
+import {
+  errorEnvelope,
+  formatPath,
+  inferencePath,
+  internalResponse,
+  invalidBodyResponse,
+  notFound,
+  unknownEndpoint,
+} from "@opendum/api/handlers/errors";
 
 describe("error envelopes", () => {
   it("formats openai errors with the error object", () => {
@@ -47,57 +45,46 @@ describe("error envelopes", () => {
   });
 });
 
-describe("nitro error handler", () => {
-  it("converts an unhandled error into an openai error body", async () => {
-    const response = (await errorHandler(
-      unhandled("kaboom"),
-      mockEvent("/v1/chat/completions"),
-      { defaultHandler: fallback }
-    )) as Response;
+describe("response helpers", () => {
+  it("converts internal failures into an openai error body", async () => {
+    const response = internalResponse("openai");
     expect(response.status).toBe(500);
-    const body = (await response.json()) as { error: { type: string; message: string } };
-    expect(body.error.type).toBe("api_error");
-    expect(body.error.message).toBe("Internal server error");
-  });
-
-  it("uses the anthropic envelope for /v1/messages", async () => {
-    const response = (await errorHandler(
-      unhandled("kaboom"),
-      mockEvent("/v1/messages"),
-      { defaultHandler: fallback }
-    )) as Response;
-    expect(response.status).toBe(500);
-    const body = (await response.json()) as { type: string; error: { type: string; message: string } };
-    expect(body.type).toBe("error");
-    expect(body.error.type).toBe("api_error");
-    expect(body.error.message).toBe("Internal server error");
-  });
-
-  it("preserves a handled HTTPError status and message", async () => {
-    const error = new HTTPError({ status: 404, message: "No such route" });
-    const response = (await errorHandler(error, mockEvent("/v1/chat/completions"), {
-      defaultHandler: fallback,
-    })) as Response;
-    expect(response.status).toBe(404);
-    const body = (await response.json()) as { error: { type: string; message: string } };
-    expect(body.error.type).toBe("invalid_request_error");
-    expect(body.error.message).toBe("No such route");
-  });
-
-  it("maps handled 5xx errors to api_error", async () => {
-    const error = new HTTPError({ status: 503, message: "Service down" });
-    const response = (await errorHandler(error, mockEvent("/v1/chat/completions"), {
-      defaultHandler: fallback,
-    })) as Response;
-    expect(response.status).toBe(503);
-    const body = (await response.json()) as { error: { type: string } };
-    expect(body.error.type).toBe("api_error");
-  });
-
-  it("ignores non inference paths", async () => {
-    const response = await errorHandler(unhandled("kaboom"), mockEvent("/health"), {
-      defaultHandler: fallback,
+    expect(await response.json()).toMatchObject({
+      error: { type: "api_error", message: "Internal server error" },
     });
-    expect(response).toBeUndefined();
+  });
+
+  it("uses the anthropic envelope for messages", async () => {
+    const response = internalResponse("anthropic");
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({
+      type: "error",
+      error: { type: "api_error", message: "Internal server error" },
+    });
+  });
+
+  it("formats invalid body responses per endpoint", async () => {
+    const openai = invalidBodyResponse("openai");
+    expect(openai.status).toBe(400);
+    expect(await openai.json()).toMatchObject({
+      error: { type: "invalid_request_error", message: "Invalid JSON in request body" },
+    });
+
+    const anthropic = invalidBodyResponse("anthropic");
+    expect(anthropic.status).toBe(400);
+    expect(await anthropic.json()).toMatchObject({
+      type: "error",
+      error: { type: "invalid_request_error", message: "Invalid JSON in request body" },
+    });
+  });
+
+  it("formats unknown endpoint and not found responses", async () => {
+    const unknown = unknownEndpoint();
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toMatchObject({ error: { message: "Unknown API endpoint." } });
+
+    const missing = notFound();
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ error: { message: "Not Found" } });
   });
 });

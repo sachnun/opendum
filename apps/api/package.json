@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "nitro dev",
-    "build": "nitro build",
-    "start": "bun .output/server/index.mjs",
+    "dev": "hyper dev",
+    "build": "hyper build src/app.ts --bundle --minify",
+    "start": "bun dist/app.js",
     "typecheck": "bun check",
     "test": "bun test --timeout 20000",
     "lint": "oxlint ."
@@ -15,7 +15,6 @@
     "@better-auth/cimd": "^1.7.30",
     "@better-auth/mcp": "^1.7.30",
     "@better-auth/oauth-provider": "^1.7.30",
-    "@modelcontextprotocol/server": "^2.4.0",
     "@opendum/auth": "workspace:*",
     "@opendum/database": "workspace:*",
     "@opendum/models": "workspace:*",
@@ -26,17 +25,14 @@
     "better-auth": "^1.7.30",
     "drizzle-orm": "^0.45.4",
     "effect": "4.2.1",
-    "h3": "^2.0.8",
     "jose": "^6.2.18",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.17",
-    "@modelcontextprotocol/client": "^2.4.0",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.11",
-    "nitro": "3.0.260903-beta",
-    "rollup": "^4.68.8",
+    "@usehyper/cli": "^1.0.1",
     "typescript": "^6.0.3"
   },
   "exports": {

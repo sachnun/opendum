@@ -1,6 +1,5 @@
 import { ORPCError } from "@orpc/server";
 import { Effect } from "effect";
-import { HTTPError } from "h3";
 
 import { contextOf, type RequestContext } from "@opendum/api/web/utils/api";
 import { asFailure } from "@opendum/api/web/errors";
@@ -16,10 +15,6 @@ export interface OrpcContext extends OrpcInitialContext {
 }
 
 function contextError(error: unknown) {
-  if (error instanceof HTTPError) {
-    if (error.status === 401) return new ORPCError("UNAUTHORIZED", { message: "Unauthorized" });
-    if (error.status === 403) return new ORPCError("FORBIDDEN", { message: error.statusText || "Forbidden" });
-  }
   return serviceError(asFailure(error));
 }
 

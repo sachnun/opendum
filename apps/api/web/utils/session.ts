@@ -1,5 +1,4 @@
 import { Effect } from "effect";
-import type { H3Event } from "h3";
 
 import { claimsOf, authUser, type AccessTokenClaims } from "@opendum/api/web/lib/claims";
 import { unauthorized, type ServiceFailure } from "@opendum/api/web/errors";
@@ -24,18 +23,18 @@ export const identityService = Effect.fn("identityService")(function* () {
   return yield* getIdentity();
 });
 
-export const sessionOf = Effect.fn("sessionOf")(function* (event: H3Event) {
+export const sessionOf = Effect.fn("sessionOf")(function* (request: Request) {
   const identity = yield* identityService();
-  return yield* identity.sessionFromHeaders(event.req.headers);
+  return yield* identity.sessionFromHeaders(request.headers);
 });
 
-export const mintAccessToken = Effect.fn("mintAccessToken")(function* (event: H3Event) {
+export const mintAccessToken = Effect.fn("mintAccessToken")(function* (request: Request) {
   const identity = yield* identityService();
-  return yield* identity.tokenFromHeaders(event.req.headers);
+  return yield* identity.tokenFromHeaders(request.headers);
 });
 
-export const requireSessionToken = Effect.fn("requireSessionToken")(function* (event: H3Event) {
-  const token = bearerToken(event.req.headers);
+export const requireSessionToken = Effect.fn("requireSessionToken")(function* (request: Request) {
+  const token = bearerToken(request.headers);
   if (!token) return yield* unauthorized();
 
   const identity = yield* identityService();

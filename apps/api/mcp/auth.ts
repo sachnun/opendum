@@ -1,17 +1,25 @@
 import { Effect } from "effect";
-import { OAuthError, OAuthErrorCode, type AuthInfo } from "@modelcontextprotocol/server";
 import { verifyAccessTokenRequest } from "better-auth/oauth2";
 import type { JWTPayload } from "jose";
 import { getLocalJwksSource } from "@better-auth/oauth-provider/internal";
 import { raise } from "@opendum/platform/raise";
 import type { ModelIdentity } from "@opendum/api/handlers/model-listing";
-import type { McpContext } from "@opendum/api/mcp/types";
+import type { McpAuthInfo, McpContext } from "@opendum/api/mcp/types";
 import { getIdentity, type IdentityService } from "@opendum/api/web/identity";
 import { mcpResourceUrl, oauthIssuer } from "@opendum/api/web/lib/oauth";
 
 const AUTH_TTL_SECONDS = 3600;
 const VERIFIER_TTL_MS = 5 * 60 * 1000;
 const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
+
+export class InvalidTokenError extends Error {
+  readonly code = "invalid_token";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "InvalidTokenError";
+  }
+}
 
 type KeyExtra = {
   userId?: string;
@@ -56,13 +64,13 @@ async function oauthVerifier(): Promise<OauthVerifier> {
   return verify;
 }
 
-export async function verifyOpendumToken(context: McpContext, token: string): Promise<AuthInfo> {
+export async function verifyOpendumToken(context: McpContext, token: string): Promise<McpAuthInfo> {
   const oauth = await verifyOpendumAccessToken(token);
   if (oauth) return oauth;
   return verifyOpendumKey(context, token);
 }
 
-export async function verifyOpendumAccessToken(token: string): Promise<AuthInfo | null> {
+export async function verifyOpendumAccessToken(token: string): Promise<McpAuthInfo | null> {
   if (!JWT_SHAPE.test(token)) return null;
   const verify = await oauthVerifier();
   const payload = await verify(token);
@@ -85,10 +93,10 @@ export async function verifyOpendumAccessToken(token: string): Promise<AuthInfo 
   };
 }
 
-export async function verifyOpendumKey(context: McpContext, token: string): Promise<AuthInfo> {
+export async function verifyOpendumKey(context: McpContext, token: string): Promise<McpAuthInfo> {
   const result = await Effect.runPromise(context.auth.validateKey(token));
   if (!result.valid) {
-    raise(new OAuthError(OAuthErrorCode.InvalidToken, result.error || "Invalid API key"));
+    raise(new InvalidTokenError(result.error || "Invalid API key"));
   }
   return {
     token,
@@ -104,7 +112,7 @@ export async function verifyOpendumKey(context: McpContext, token: string): Prom
   };
 }
 
-export function identityFromAuthInfo(authInfo: AuthInfo | undefined): ModelIdentity {
+export function identityFromAuthInfo(authInfo: McpAuthInfo | undefined): ModelIdentity {
   const extra = (authInfo?.extra ?? {}) as KeyExtra;
   return {
     userId: extra.userId ?? "",

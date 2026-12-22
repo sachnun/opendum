@@ -1,5 +1,3 @@
-import type { H3Event } from "h3";
-
 function forwardedValue(value: string | null): string | undefined {
   const first = value?.split(",")[0]?.trim();
   return first ? first : undefined;
@@ -12,6 +10,6 @@ export function originOf(headers: Headers, url: string): string {
   return host ? `${proto}://${host}` : parsed.origin;
 }
 
-export function requestOrigin(event: H3Event): string {
-  return originOf(event.req.headers, String(event.url ?? event.req.url));
+export function requestOrigin(request: Request): string {
+  return originOf(request.headers, request.url);
 }
