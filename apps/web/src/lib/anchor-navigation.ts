@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, type Accessor } from "solid-js";
+import { useEffect, useRef, useState } from "react";
 import { parseJson } from "~/lib/settle";
 import type { NavItem, NavSubItem } from "~/lib/navigation";
 
@@ -8,15 +8,20 @@ const PENDING_SCROLL_RETRIES = 20;
 const SCROLL_DELAY_MS = 60;
 
 export interface AnchorNavigationOptions {
-  anchorIds: Accessor<string[]>;
-  path: Accessor<string>;
-  hash: Accessor<string>;
+  anchorIds: string[];
+  path: string;
+  hash: string;
   onNavigate?: () => void;
 }
 
-export function createAnchorNavigation(options: AnchorNavigationOptions) {
-  const [mainContent, setMainContent] = createSignal<HTMLElement | null>(null);
-  const [activeAnchorId, setActiveAnchorId] = createSignal<string | null>(null);
+export function useAnchorNavigation(options: AnchorNavigationOptions) {
+  const [mainContent, setMainContent] = useState<HTMLElement | null>(null);
+  const [activeAnchorId, setActiveAnchorId] = useState<string | null>(null);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  const anchorIdsKey = options.anchorIds.join("\n");
+  const path = options.path;
 
   function setPendingAnchor(path: string, anchorId: string) {
     window.sessionStorage.setItem(PENDING_KEY, JSON.stringify({ path, anchorId }));
@@ -62,14 +67,14 @@ export function createAnchorNavigation(options: AnchorNavigationOptions) {
     return lastAnchor ?? firstAnchor;
   }
 
-  function handleNavClick(item?: NavItem | NavSubItem, event?: MouseEvent) {
+  function handleNavClick(item?: NavItem | NavSubItem, event?: { preventDefault: () => void }) {
     if (item?.disabled) {
       event?.preventDefault();
       return;
     }
 
     if (item && "anchorId" in item && item.anchorId) {
-      if (options.path() === item.href) {
+      if (optionsRef.current.path === item.href) {
         event?.preventDefault();
         scrollToAnchor(item.anchorId);
       } else {
@@ -77,80 +82,81 @@ export function createAnchorNavigation(options: AnchorNavigationOptions) {
       }
     }
 
-    options.onNavigate?.();
+    optionsRef.current.onNavigate?.();
   }
 
-  createEffect(
-    on(options.anchorIds, (anchorIds) => {
-      if (anchorIds.length === 0) {
-        setActiveAnchorId(null);
-        return;
-      }
+  function setMainContentRef(element: HTMLElement | null): void {
+    setMainContent(element);
+  }
 
-      let rafId: number | null = null;
-      const scrollTarget = mainContent();
+  useEffect(() => {
+    const anchorIds = optionsRef.current.anchorIds;
+    if (anchorIds.length === 0) {
+      setActiveAnchorId(null);
+      return;
+    }
 
-      const syncActiveAnchor = () => setActiveAnchorId(anchorAt(anchorIds));
+    let rafId: number | null = null;
+    const scrollTarget = mainContent;
 
-      const scheduleSync = () => {
-        if (rafId !== null) return;
+    const syncActiveAnchor = () => setActiveAnchorId(anchorAt(anchorIds));
 
-        rafId = window.requestAnimationFrame(() => {
-          rafId = null;
-          syncActiveAnchor();
-        });
-      };
+    const scheduleSync = () => {
+      if (rafId !== null) return;
 
-      const observer = new IntersectionObserver(
-        () => {
-          scheduleSync();
-        },
-        {
-          root: null,
-          rootMargin: `-${HEADER_OFFSET}px 0px -55% 0px`,
-          threshold: [0, 0.25, 0.5, 0.75, 1],
-        }
-      );
-
-      for (const anchorId of anchorIds) {
-        const section = document.getElementById(anchorId);
-        if (section) observer.observe(section);
-      }
-
-      scheduleSync();
-      window.addEventListener("scroll", scheduleSync, { passive: true });
-      window.addEventListener("resize", scheduleSync);
-      scrollTarget?.addEventListener("scroll", scheduleSync, { passive: true });
-
-      onCleanup(() => {
-        observer.disconnect();
-        window.removeEventListener("scroll", scheduleSync);
-        window.removeEventListener("resize", scheduleSync);
-        scrollTarget?.removeEventListener("scroll", scheduleSync);
-        if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        syncActiveAnchor();
       });
-    })
-  );
+    };
 
-  createEffect(
-    on(options.path, (path) => {
-      const pendingAnchorId = consumePendingAnchor(path);
-      if (!pendingAnchorId) return;
+    const observer = new IntersectionObserver(
+      () => {
+        scheduleSync();
+      },
+      {
+        root: null,
+        rootMargin: `-${HEADER_OFFSET}px 0px -55% 0px`,
+        threshold: [0, 0.25, 0.5, 0.75, 1],
+      }
+    );
 
-      let retriesLeft = PENDING_SCROLL_RETRIES;
+    for (const anchorId of anchorIds) {
+      const section = document.getElementById(anchorId);
+      if (section) observer.observe(section);
+    }
 
-      const tryScroll = () => {
-        if (scrollToAnchor(pendingAnchorId)) return;
+    scheduleSync();
+    window.addEventListener("scroll", scheduleSync, { passive: true });
+    window.addEventListener("resize", scheduleSync);
+    scrollTarget?.addEventListener("scroll", scheduleSync, { passive: true });
 
-        retriesLeft -= 1;
-        if (retriesLeft <= 0) return;
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", scheduleSync);
+      window.removeEventListener("resize", scheduleSync);
+      scrollTarget?.removeEventListener("scroll", scheduleSync);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [anchorIdsKey, mainContent]);
 
-        window.setTimeout(tryScroll, SCROLL_DELAY_MS);
-      };
+  useEffect(() => {
+    const pendingAnchorId = consumePendingAnchor(path);
+    if (!pendingAnchorId) return;
 
-      tryScroll();
-    })
-  );
+    let retriesLeft = PENDING_SCROLL_RETRIES;
 
-  return { mainContent, setMainContent, activeAnchorId, handleNavClick, scrollToAnchor };
+    const tryScroll = () => {
+      if (scrollToAnchor(pendingAnchorId)) return;
+
+      retriesLeft -= 1;
+      if (retriesLeft <= 0) return;
+
+      window.setTimeout(tryScroll, SCROLL_DELAY_MS);
+    };
+
+    tryScroll();
+  }, [path]);
+
+  return { mainContent, setMainContent: setMainContentRef, activeAnchorId, handleNavClick, scrollToAnchor };
 }

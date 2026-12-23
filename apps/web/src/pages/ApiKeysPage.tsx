@@ -1,13 +1,14 @@
-import { For, Show, createSignal, onCleanup, type JSX } from "solid-js";
+import { useEffect, useRef, useState } from "react";
 import { Effect } from "effect";
 import type { KeyListItem } from "~/lib/api-types";
 import type { AccessMode } from "~/lib/access-draft";
 import { api } from "~/api";
-import { isAuditMode } from "~/lib/audit";
+import { useIsAuditMode } from "~/lib/audit";
 import { baseApiUrl } from "~/lib/config";
 import { dataKeys } from "~/lib/data-keys";
 import { invalidation } from "~/lib/invalidate";
-import { createQuery } from "~/lib/query";
+import { useQuery } from "@tanstack/react-query";
+import { queryClient } from "~/lib/query-client";
 import { errorText, settle } from "~/lib/settle";
 import { ApiKeyAccessSection } from "~/components/api-key/ApiKeyAccessSection";
 import { ApiKeyAccountAccess } from "~/components/api-key/ApiKeyAccountAccess";
@@ -76,23 +77,27 @@ function accessBadge(mode: string) {
   return normalizedMode === "all" ? undefined : normalizedMode;
 }
 
-export function ApiKeysPage(): JSX.Element {
-  const pageQuery = createQuery<PageData>(dataKeys.apiKeys, async () => {
+export function ApiKeysPage() {
+  const auditMode = useIsAuditMode();
+  const pageQuery = useQuery<PageData>({
+    queryKey: dataKeys.apiKeys,
+    queryFn: async () => {
     const loaded = await Effect.runPromise(
       Effect.all([Effect.promise(() => api.apiKeys.list()), Effect.promise(() => api.apiKeys.options())])
     );
     return { apiKeys: loaded[0], options: loaded[1] };
+    },
   });
 
-  const [togglingIds, setTogglingIds] = createSignal(new Set<string>());
-  const [toggleErrors, setToggleErrors] = createSignal<Record<string, string>>({});
-  const [roamingUpdatingIds, setRoamingUpdatingIds] = createSignal(new Set<string>());
-  const [roamingErrors, setRoamingErrors] = createSignal<Record<string, string>>({});
-  const [copiedProxy, setCopiedProxy] = createSignal(false);
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+  const [togglingIds, setTogglingIds] = useState(new Set<string>());
+  const [toggleErrors, setToggleErrors] = useState<Record<string, string>>({});
+  const [roamingUpdatingIds, setRoamingUpdatingIds] = useState(new Set<string>());
+  const [roamingErrors, setRoamingErrors] = useState<Record<string, string>>({});
+  const [copiedProxy, setCopiedProxy] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const apiKeys = () => pageQuery.data()?.apiKeys ?? [];
-  const options = () => pageQuery.data()?.options ?? null;
+  const apiKeys = () => pageQuery.data?.apiKeys ?? [];
+  const options = () => pageQuery.data?.options ?? null;
   const activeCount = () => apiKeys().filter((apiKey) => keyStatus(apiKey).label === "Active").length;
   const proxyBaseUrl = () => `${String(baseApiUrl() || "").replace(/\/$/, "")}/v1`;
 
@@ -100,16 +105,18 @@ export function ApiKeysPage(): JSX.Element {
     const copied = await settle(() => navigator.clipboard.writeText(proxyBaseUrl()));
     if (!copied.ok) return;
     setCopiedProxy(true);
-    if (copyTimer) clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
       setCopiedProxy(false);
-      copyTimer = null;
+      copyTimerRef.current = null;
     }, 1800);
   }
 
-  onCleanup(() => {
-    if (copyTimer) clearTimeout(copyTimer);
-  });
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   function limitsOf(apiKeyId: string): RateLimitRule[] {
     return options()?.rateLimitsByKeyId[apiKeyId] ?? [];
@@ -125,9 +132,9 @@ export function ApiKeysPage(): JSX.Element {
   }
 
   function patchPage(patcher: (value: PageData) => PageData) {
-    const current = pageQuery.data();
+    const current = pageQuery.data;
     if (!current) return;
-    pageQuery.setData(patcher(current));
+    queryClient.setQueryData<PageData>(dataKeys.apiKeys, patcher(current));
   }
 
   function applyState(apiKeyId: string, value: { isActive: boolean; expiresAt: string | Date | null }) {
@@ -158,44 +165,50 @@ export function ApiKeysPage(): JSX.Element {
   }
 
   async function toggleKey(apiKey: KeyListItem) {
-    if (isAuditMode()) return;
-    if (togglingIds().has(apiKey.id)) return;
+    if (auditMode) return;
+    if (togglingIds.has(apiKey.id)) return;
 
-    setTogglingIds(new Set(togglingIds()).add(apiKey.id));
-    setToggleErrors({ ...toggleErrors(), [apiKey.id]: "" });
+    setTogglingIds(new Set(togglingIds).add(apiKey.id));
+    setToggleErrors({ ...toggleErrors, [apiKey.id]: "" });
 
     const toggled = await settle(() => api.apiKeys.toggle({ id: apiKey.id }));
-    const afterToggle = new Set(togglingIds());
-    afterToggle.delete(apiKey.id);
-    setTogglingIds(afterToggle);
+    setTogglingIds((current) => {
+      const next = new Set(current);
+      next.delete(apiKey.id);
+      return next;
+    });
     if (!toggled.ok) {
-      setToggleErrors({ ...toggleErrors(), [apiKey.id]: errorText(toggled.error, "Failed to toggle API key") });
+      setToggleErrors((current) => ({ ...current, [apiKey.id]: errorText(toggled.error, "Failed to toggle API key") }));
       return;
     }
     if (!toggled.value.success) {
-      setToggleErrors({ ...toggleErrors(), [apiKey.id]: toggled.value.error });
+      const message = toggled.value.error;
+      setToggleErrors((current) => ({ ...current, [apiKey.id]: message }));
       return;
     }
     applyState(apiKey.id, { isActive: toggled.value.data.isActive, expiresAt: toggled.value.data.expiresAt });
   }
 
   async function toggleRoaming(apiKey: KeyListItem, enabled: boolean) {
-    if (isAuditMode()) return;
-    if (roamingUpdatingIds().has(apiKey.id)) return;
+    if (auditMode) return;
+    if (roamingUpdatingIds.has(apiKey.id)) return;
 
-    setRoamingUpdatingIds(new Set(roamingUpdatingIds()).add(apiKey.id));
-    setRoamingErrors({ ...roamingErrors(), [apiKey.id]: "" });
+    setRoamingUpdatingIds(new Set(roamingUpdatingIds).add(apiKey.id));
+    setRoamingErrors({ ...roamingErrors, [apiKey.id]: "" });
 
     const updated = await settle(() => api.apiKeys.updateRoaming({ id: apiKey.id, enabled }));
-    const afterUpdate = new Set(roamingUpdatingIds());
-    afterUpdate.delete(apiKey.id);
-    setRoamingUpdatingIds(afterUpdate);
+    setRoamingUpdatingIds((current) => {
+      const next = new Set(current);
+      next.delete(apiKey.id);
+      return next;
+    });
     if (!updated.ok) {
-      setRoamingErrors({ ...roamingErrors(), [apiKey.id]: errorText(updated.error, "Failed to update roaming") });
+      setRoamingErrors((current) => ({ ...current, [apiKey.id]: errorText(updated.error, "Failed to update roaming") }));
       return;
     }
     if (!updated.value.success) {
-      setRoamingErrors({ ...roamingErrors(), [apiKey.id]: updated.value.error });
+      const message = updated.value.error;
+      setRoamingErrors((current) => ({ ...current, [apiKey.id]: message }));
       return;
     }
     applyPatch(apiKey.id, { roamingEnabled: updated.value.data.roamingEnabled });
@@ -232,153 +245,152 @@ export function ApiKeysPage(): JSX.Element {
   const pointsBalance = () => 0;
 
   return (
-    <div class="space-y-6">
-      <div class="web-header-divider">
-        <div class="flex min-h-9 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 class="inline-flex min-h-9 items-center gap-2 text-xl font-semibold">
+    <div className="space-y-6">
+      <div className="web-header-divider">
+        <div className="flex min-h-9 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="inline-flex min-h-9 items-center gap-2 text-xl font-semibold">
             API Keys
-            <Show when={apiKeys().length > 0}>
-              <UiBadge variant="outline" class="text-xs">
+            {(apiKeys().length > 0 && (<>
+              <UiBadge variant="outline" className="text-xs">
                 {activeCount()}/{apiKeys().length}
               </UiBadge>
-            </Show>
+            </>))}
           </h2>
-          <div class="flex w-full items-center sm:w-auto">
+          <div className="flex w-full items-center sm:w-auto">
             <CreateApiKeyButton
-              readonly={isAuditMode()}
+              readonly={auditMode}
               triggerClass="flex-1 sm:w-auto sm:flex-none"
-              onCreated={() => void pageQuery.refresh()}
+              onCreated={() => void pageQuery.refetch()}
             />
           </div>
         </div>
       </div>
 
-      <DataNotice error={pageQuery.error()} />
+      <DataNotice error={pageQuery.error ?? undefined} />
 
-      <UiCard class="bg-card">
-        <UiCardContent class="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div class="min-w-0 space-y-1">
-            <p class="text-sm font-medium">Proxy Base URL</p>
-            <code class="block break-all text-sm text-muted-foreground">{proxyBaseUrl()}</code>
+      <UiCard className="bg-card">
+        <UiCardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-medium">Proxy Base URL</p>
+            <code className="block break-all text-sm text-muted-foreground">{proxyBaseUrl()}</code>
           </div>
-          <UiButton type="button" variant="outline" class="shrink-0" onClick={() => void copyProxy()}>
-            <UiIcon name={copiedProxy() ? "i-lucide-check" : "i-lucide-copy"} class="size-4" />
-            {copiedProxy() ? "Copied" : "Copy"}
+          <UiButton type="button" variant="outline" className="shrink-0" onClick={() => void copyProxy()}>
+            <UiIcon name={copiedProxy ? "i-lucide-check" : "i-lucide-copy"} className="size-4" />
+            {copiedProxy ? "Copied" : "Copy"}
           </UiButton>
         </UiCardContent>
       </UiCard>
 
-      <Show when={apiKeys().length > 0}>
-        <section class="scroll-mt-24 space-y-4 md:space-y-2">
-          <div class="web-card-grid">
-            <For each={apiKeys()}>
-              {(apiKey) => (
-                <UiCard
-                  class={`flex h-full flex-col bg-transparent transition-colors ${
+      {(apiKeys().length > 0 && (<>
+        <section className="scroll-mt-24 space-y-4 md:space-y-2">
+          <div className="web-card-grid">
+            {(apiKeys()).map((apiKey) => (<UiCard
+                  key={apiKey.id}
+                  className={`flex h-full flex-col bg-transparent transition-colors ${
                     keyStatus(apiKey).label !== "Active" ? "opacity-65" : ""
                   }`}
                 >
-                  <UiCardHeader class="pb-1">
-                    <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                      <div class="min-w-0 overflow-hidden">
+                  <UiCardHeader className="pb-1">
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                      <div className="min-w-0 overflow-hidden">
                         <EditableApiKeyName
                           id={apiKey.id}
                           name={apiKey.name}
                           keyPreview={apiKey.keyPreview}
                           showEditButton={false}
-                          readonly={isAuditMode()}
+                          readonly={auditMode}
                           pointsBalance={pointsBalance()}
                           onUpdated={(value) => applyPatch(apiKey.id, value)}
                         />
                       </div>
-                      <div class="flex h-7 shrink-0 items-center justify-end gap-1.5">
-                        <span class="text-[11px] leading-none text-muted-foreground">{keyActive(apiKey) ? "On" : "Off"}</span>
+                      <div className="flex h-7 shrink-0 items-center justify-end gap-1.5">
+                        <span className="text-[11px] leading-none text-muted-foreground">{keyActive(apiKey) ? "On" : "Off"}</span>
                         <UiSwitch
                           checked={keyActive(apiKey)}
-                          disabled={togglingIds().has(apiKey.id) || isAuditMode()}
+                          disabled={togglingIds.has(apiKey.id) || auditMode}
                           title={keyActive(apiKey) ? "Disable" : "Enable"}
                           onCheckedChange={() => void toggleKey(apiKey)}
                         />
                       </div>
                     </div>
-                    <Show when={toggleErrors()[apiKey.id]}>
-                      <p class="mt-1 text-xs text-destructive">{toggleErrors()[apiKey.id]}</p>
-                    </Show>
+                    {(toggleErrors[apiKey.id] && (<>
+                      <p className="mt-1 text-xs text-destructive">{toggleErrors[apiKey.id]}</p>
+                    </>))}
                   </UiCardHeader>
 
-                  <UiCardContent class="flex flex-1 flex-col pt-0">
-                    <div class="flex-1 space-y-3 text-sm">
+                  <UiCardContent className="flex flex-1 flex-col pt-0">
+                    <div className="flex-1 space-y-3 text-sm">
                       <ApiKeyActions
                         apiKey={apiKey}
-                        readonly={isAuditMode()}
+                        readonly={auditMode}
                         pointsBalance={pointsBalance()}
                         onRenamed={(value) => applyPatch(apiKey.id, value)}
                         onDeleted={removeKey}
                       />
 
-                      <div class="space-y-2 pt-2">
-                        <div class="flex items-center justify-between gap-4">
-                          <span class="text-muted-foreground">Expiration</span>
-                          <div class="text-right">
+                      <div className="space-y-2 pt-2">
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-muted-foreground">Expiration</span>
+                          <div className="text-right">
                             <ApiKeyExpiration
                               apiKeyId={apiKey.id}
                               initialExpiresAt={apiKey.expiresAt}
-                              readonly={isAuditMode()}
+                              readonly={auditMode}
                               onUpdated={(value) => applyPatch(apiKey.id, value)}
                             />
                           </div>
                         </div>
-                        <div class="flex justify-between gap-4">
-                          <span class="text-muted-foreground">Last used</span>
-                          <span class="text-right font-medium">
+                        <div className="flex justify-between gap-4">
+                          <span className="text-muted-foreground">Last used</span>
+                          <span className="text-right font-medium">
                             {apiKey.lastUsedAt ? relativeTime(apiKey.lastUsedAt) : "-"}
                           </span>
                         </div>
-                        <div class="flex items-center justify-between gap-4">
-                          <span class="flex items-center gap-1.5 text-muted-foreground">
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="flex items-center gap-1.5 text-muted-foreground">
                             Roaming
                             <UiTooltip side="top" align="start" contentClass="w-64 px-2 py-1.5 text-xs leading-snug">
                               <button
                                 type="button"
-                                class="hidden size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/60 outline-none transition-colors hover:text-foreground focus:outline-none focus-visible:outline-none focus-visible:ring-0 [@media(hover:hover)_and_(pointer:fine)]:inline-flex"
+                                className="hidden size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/60 outline-none transition-colors hover:text-foreground focus:outline-none focus-visible:outline-none focus-visible:ring-0 [@media(hover:hover)_and_(pointer:fine)]:inline-flex"
                                 aria-label="About Roaming"
                                 onClick={(event) => event.stopPropagation()}
                               >
-                                <UiIcon name="i-lucide-circle-question-mark" class="size-3 [stroke-width:1.5]" />
+                                <UiIcon name="i-lucide-circle-question-mark" className="size-3 [stroke-width:1.5]" />
                               </button>
                             </UiTooltip>
                           </span>
-                          <div class="flex items-center gap-1.5">
-                            <Show when={apiKey.roamingEnabled}>
-                              <span class="flex items-center gap-1 text-[11px] leading-none text-foreground">
-                                <UiIcon name="i-lucide-coins" class="size-3" />
-                                <span class="inline-flex items-center leading-none tabular-nums">
+                          <div className="flex items-center gap-1.5">
+                            {(apiKey.roamingEnabled && (<>
+                              <span className="flex items-center gap-1 text-[11px] leading-none text-foreground">
+                                <UiIcon name="i-lucide-coins" className="size-3" />
+                                <span className="inline-flex items-center leading-none tabular-nums">
                                   {formatPoints(apiKey.roamingPointsUsed)}
                                 </span>
                               </span>
-                            </Show>
+                            </>))}
                             <UiSwitch
                               checked={apiKey.roamingEnabled}
                               size="sm"
                               title={apiKey.roamingEnabled ? "Disable" : "Enable"}
-                              disabled={isAuditMode() || roamingUpdatingIds().has(apiKey.id)}
+                              disabled={auditMode || roamingUpdatingIds.has(apiKey.id)}
                               onCheckedChange={(checked) => void toggleRoaming(apiKey, checked)}
                             />
                           </div>
                         </div>
-                        <Show when={roamingErrors()[apiKey.id]}>
-                          <p class="text-right text-xs text-destructive">{roamingErrors()[apiKey.id]}</p>
-                        </Show>
+                        {(roamingErrors[apiKey.id] && (<>
+                          <p className="text-right text-xs text-destructive">{roamingErrors[apiKey.id]}</p>
+                        </>))}
                       </div>
 
-                      <div class="grid gap-2.5 border-t border-border/60 pt-3">
+                      <div className="grid gap-2.5 border-t border-border/60 pt-3">
                         <ApiKeyAccessSection title="Model Access" badge={accessBadge(apiKey.modelAccessMode)}>
                           <ApiKeyModelAccess
                             apiKeyId={apiKey.id}
                             availableModels={options()?.modelAccessModels ?? options()?.availableModels ?? []}
                             initialMode={accessMode(apiKey.modelAccessMode)}
                             initialModels={apiKey.modelAccessList}
-                            readonly={isAuditMode()}
+                            readonly={auditMode}
                             onUpdated={(value) => updateModels(apiKey.id, value)}
                           />
                         </ApiKeyAccessSection>
@@ -389,7 +401,7 @@ export function ApiKeysPage(): JSX.Element {
                             availableAccounts={options()?.providerAccounts ?? []}
                             initialMode={accessMode(apiKey.accountAccessMode)}
                             initialAccounts={apiKey.accountAccessList}
-                            readonly={isAuditMode()}
+                            readonly={auditMode}
                             onUpdated={(value) => updateAccess(apiKey.id, value)}
                           />
                         </ApiKeyAccessSection>
@@ -400,19 +412,17 @@ export function ApiKeysPage(): JSX.Element {
                             availableModels={options()?.availableModels ?? []}
                             availableFamilies={options()?.availableFamilies ?? []}
                             initialRules={limitsOf(apiKey.id)}
-                            readonly={isAuditMode()}
+                            readonly={auditMode}
                             onUpdated={(rules) => saveLimits(apiKey.id, rules)}
                           />
                         </ApiKeyAccessSection>
                       </div>
                     </div>
                   </UiCardContent>
-                </UiCard>
-              )}
-            </For>
+                </UiCard>))}
           </div>
         </section>
-      </Show>
+      </>))}
     </div>
   );
 }

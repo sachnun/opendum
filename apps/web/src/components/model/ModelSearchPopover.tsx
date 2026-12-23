@@ -1,10 +1,10 @@
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
-import { useLocation, useNavigate } from "@solidjs/router";
+import { useEffect, useRef, useState, type FocusEvent as ReactFocusEvent } from "react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { labelOf } from "@opendum/providers/provider-accounts";
 import type { ModelSearchItem } from "~/lib/api-types";
 import { api } from "~/api";
 import { dataKeys } from "~/lib/data-keys";
-import { createQuery } from "~/lib/query";
 import { Routes } from "~/lib/routes";
 import { UiBadge } from "~/components/ui/UiBadge";
 import { UiIcon } from "~/components/ui/UiIcon";
@@ -13,99 +13,96 @@ import { UiTooltip } from "~/components/ui/UiTooltip";
 const MAX_SUGGESTIONS = 50;
 const SUGGESTION_LIST_ID = "model-search-suggestions";
 
-export function ModelSearchPopover(props: { onFocusChange?: (focused: boolean) => void }): JSX.Element {
+export function ModelSearchPopover(props: { onFocusChange?: (focused: boolean) => void }) {
   const location = useLocation();
   const navigate = useNavigate();
 
-  let root: HTMLDivElement | undefined;
-  let searchInput: HTMLInputElement | undefined;
-  const [suggestionsOpen, setSuggestionsOpen] = createSignal(false);
-  const [activeSuggestionIndex, setActiveSuggestionIndex] = createSignal(-1);
-  const [search, setSearch] = createSignal("");
-  const [placeholderModelIndex, setPlaceholderModelIndex] = createSignal(0);
-  const [modelsRequested, setModelsRequested] = createSignal(false);
-  let placeholderTimer: number | null = null;
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
+  const [search, setSearch] = useState("");
+  const [placeholderModelIndex, setPlaceholderModelIndex] = useState(0);
+  const [modelsRequested, setModelsRequested] = useState(false);
+  const placeholderTimerRef = useRef<number | null>(null);
 
-  const searchQuery = createQuery<ModelSearchItem[]>(dataKeys.modelSearch, () => api.models.search(), {
-    defaultValue: [],
-    immediate: false,
+  const searchQuery = useQuery({
+    queryKey: dataKeys.modelSearch,
+    queryFn: () => api.models.search(),
+    initialData: [] as ModelSearchItem[],
+    enabled: modelsRequested,
   });
 
-  const models = () => searchQuery.data() ?? [];
-  const placeholderModels = createMemo(() =>
-    models()
+  const models = searchQuery.data ?? [];
+  const placeholderModels = ((() =>
+    models
       .filter((model) => model.isEnabled !== false)
       .map((model) => model.id)
       .slice(0, 24)
-  );
-  const activePlaceholderModel = createMemo(() => placeholderModels()[placeholderModelIndex()] ?? null);
-  const showAnimatedPlaceholder = createMemo(() => search().length === 0 && activePlaceholderModel() !== null);
-  const matchedModels = createMemo(() => {
-    const term = search().trim().toLowerCase();
-    if (!term) return models();
+  )());
+  const activePlaceholderModel = ((() => placeholderModels[placeholderModelIndex] ?? null)());
+  const showAnimatedPlaceholder = ((() => search.length === 0 && activePlaceholderModel !== null)());
+  const matchedModels = ((() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return models;
 
-    return models().filter((model) => {
+    return models.filter((model) => {
       const providers = model.providers.map(labelOf).join(" ");
       return `${model.id} ${providers}`.toLowerCase().includes(term);
     });
-  });
-  const filteredModels = createMemo(() => matchedModels().slice(0, MAX_SUGGESTIONS));
-  const hasMoreMatches = createMemo(() => matchedModels().length > filteredModels().length);
-  const activeSuggestionModel = createMemo(() => filteredModels()[activeSuggestionIndex()] ?? null);
+  })());
+  const filteredModels = ((() => matchedModels.slice(0, MAX_SUGGESTIONS))());
+  const hasMoreMatches = ((() => matchedModels.length > filteredModels.length)());
+  const activeSuggestionModel = ((() => filteredModels[activeSuggestionIndex] ?? null)());
 
-  createEffect(
-    on(filteredModels, (items) => {
-      if (items.length === 0) {
-        setActiveSuggestionIndex(-1);
-        return;
-      }
+  const filteredModelsKey = filteredModels.map((model) => model.id).join("\n");
+  const placeholderModelsKey = placeholderModels.join("\n");
+  const placeholderModelsRef = useRef(placeholderModels);
+  placeholderModelsRef.current = placeholderModels;
+  const locationKey = `${location.pathname}${location.searchStr}${location.hash}`;
 
-      if (activeSuggestionIndex() < 0 || activeSuggestionIndex() >= items.length) {
-        setActiveSuggestionIndex(0);
-      }
-    })
-  );
+  useEffect(() => {
+    if (filteredModels.length === 0) {
+      setActiveSuggestionIndex(-1);
+      return;
+    }
 
-  createEffect(
-    on(placeholderModels, (items) => {
-      if (placeholderModelIndex() >= items.length) setPlaceholderModelIndex(0);
-    })
-  );
+    if (activeSuggestionIndex < 0 || activeSuggestionIndex >= filteredModels.length) {
+      setActiveSuggestionIndex(0);
+    }
+  }, [filteredModelsKey]);
 
-  createEffect(
-    on(
-      () => location.pathname + location.search + location.hash,
-      () => {
-        setSuggestionsOpen(false);
-        setActiveSuggestionIndex(-1);
-        setSearch("");
-      }
-    )
-  );
+  useEffect(() => {
+    if (placeholderModelIndex >= placeholderModels.length) setPlaceholderModelIndex(0);
+  }, [placeholderModelsKey]);
 
-  onMount(() => {
-    placeholderTimer = window.setInterval(() => {
-      const total = placeholderModels().length;
+  useEffect(() => {
+    setSuggestionsOpen(false);
+    setActiveSuggestionIndex(-1);
+    setSearch("");
+  }, [locationKey]);
+
+  useEffect(() => {
+    placeholderTimerRef.current = window.setInterval(() => {
+      const total = placeholderModelsRef.current.length;
       if (total <= 1) return;
-      setPlaceholderModelIndex((placeholderModelIndex() + 1) % total);
+      setPlaceholderModelIndex((current) => (current + 1) % total);
     }, 2600);
-  });
-
-  onCleanup(() => {
-    if (placeholderTimer) window.clearInterval(placeholderTimer);
-  });
+    return () => {
+      if (placeholderTimerRef.current) window.clearInterval(placeholderTimerRef.current);
+    };
+  }, []);
 
   function ensureLoaded() {
-    if (modelsRequested() || models().length > 0) return;
+    if (modelsRequested || models.length > 0) return;
     setModelsRequested(true);
-    void searchQuery.refresh();
   }
 
   function openSuggestions() {
     ensureLoaded();
     props.onFocusChange?.(true);
     setSuggestionsOpen(true);
-    if (filteredModels().length > 0 && activeSuggestionIndex() === -1) {
+    if (filteredModels.length > 0 && activeSuggestionIndex === -1) {
       setActiveSuggestionIndex(0);
     }
   }
@@ -115,25 +112,25 @@ export function ModelSearchPopover(props: { onFocusChange?: (focused: boolean) =
     setActiveSuggestionIndex(-1);
   }
 
-  function focusOut(event: FocusEvent) {
+  function focusOut(event: ReactFocusEvent<HTMLDivElement>) {
     const nextTarget = event.relatedTarget;
-    if (nextTarget instanceof Node && root?.contains(nextTarget)) return;
+    if (nextTarget instanceof Node && rootRef.current?.contains(nextTarget)) return;
     props.onFocusChange?.(false);
     closeSuggestions();
   }
 
   function moveSuggestion(delta: number) {
     openSuggestions();
-    const total = filteredModels().length;
+    const total = filteredModels.length;
     if (total === 0) return;
 
-    const currentIndex = activeSuggestionIndex() === -1 ? 0 : activeSuggestionIndex();
+    const currentIndex = activeSuggestionIndex === -1 ? 0 : activeSuggestionIndex;
     setActiveSuggestionIndex((currentIndex + delta + total) % total);
   }
 
   function selectSuggestion() {
-    if (!suggestionsOpen()) return;
-    const model = activeSuggestionModel() ?? filteredModels()[0];
+    if (!suggestionsOpen) return;
+    const model = activeSuggestionModel ?? filteredModels[0];
     if (model) void selectModel(model);
   }
 
@@ -143,33 +140,33 @@ export function ModelSearchPopover(props: { onFocusChange?: (focused: boolean) =
   }
 
   async function selectModel(model: ModelSearchItem) {
-    searchInput?.blur();
+    searchInputRef.current?.blur();
     closeSuggestions();
-    navigate(`${Routes.models}#model-${encodeURIComponent(model.id)}`);
+    void navigate({ to: Routes.models as never, hash: `model-${encodeURIComponent(model.id)}` });
   }
 
   return (
-    <div ref={root} class="relative w-full max-w-xl" onFocusOut={focusOut}>
-      <label for="model-search-input" class="sr-only">
+    <div ref={rootRef} className="relative w-full max-w-xl" onBlur={focusOut}>
+      <label htmlFor="model-search-input" className="sr-only">
         Search models
       </label>
-      <div class="relative">
-        <UiIcon name="i-lucide-search" class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <div className="relative">
+        <UiIcon name="i-lucide-search" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <input
           id="model-search-input"
-          ref={searchInput}
-          value={search()}
+          ref={searchInputRef}
+          value={search}
           type="text"
           role="combobox"
-          aria-expanded={suggestionsOpen()}
+          aria-expanded={suggestionsOpen}
           aria-controls={SUGGESTION_LIST_ID}
-          aria-activedescendant={activeSuggestionModel() ? `model-search-option-${activeSuggestionIndex()}` : undefined}
+          aria-activedescendant={activeSuggestionModel ? `model-search-option-${activeSuggestionIndex}` : undefined}
           aria-autocomplete="list"
-          class="h-9 w-full rounded-lg border border-border bg-background pl-9 pr-9 text-xs font-normal shadow-xs outline-none transition-all placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:text-sm"
-          placeholder={showAnimatedPlaceholder() ? "" : "Search models..."}
-          autocomplete="off"
+          className="h-9 w-full rounded-lg border border-border bg-background pl-9 pr-9 text-xs font-normal shadow-xs outline-none transition-all placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:text-sm"
+          placeholder={showAnimatedPlaceholder ? "" : "Search models..."}
+          autoComplete="off"
           onFocus={openSuggestions}
-          onInput={(event) => {
+          onChange={(event) => {
             setSearch(event.currentTarget.value);
             openSuggestions();
           }}
@@ -192,85 +189,74 @@ export function ModelSearchPopover(props: { onFocusChange?: (focused: boolean) =
             }
           }}
         />
-        <Show when={showAnimatedPlaceholder()}>
+        {(showAnimatedPlaceholder && (<>
           <span
             aria-hidden="true"
-            class="pointer-events-none absolute left-9 right-9 top-1/2 -translate-y-1/2 truncate text-xs text-muted-foreground sm:text-sm"
+            className="pointer-events-none absolute left-9 right-9 top-1/2 -translate-y-1/2 truncate text-xs text-muted-foreground sm:text-sm"
           >
-            {activePlaceholderModel()}
+            {activePlaceholderModel}
           </span>
-        </Show>
-        <Show when={search()}>
+        </>))}
+        {(search && (<>
           <UiTooltip text="Clear">
             <button
               type="button"
-              class="absolute right-2 top-1/2 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="absolute right-2 top-1/2 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="Clear model search"
               onMouseDown={(event) => event.preventDefault()}
               onClick={clearSearch}
             >
-              <UiIcon name="i-lucide-x" class="size-3.5" />
+              <UiIcon name="i-lucide-x" className="size-3.5" />
             </button>
           </UiTooltip>
-        </Show>
+        </>))}
       </div>
 
-      <Show when={suggestionsOpen()}>
+      {(suggestionsOpen && (<>
         <div
           id={SUGGESTION_LIST_ID}
           role="listbox"
-          class="absolute left-0 right-0 top-full z-40 mt-1 max-h-[min(22rem,calc(100vh-5rem))] overflow-y-auto rounded-lg border border-border bg-background p-1 text-foreground shadow-lg"
+          className="absolute left-0 right-0 top-full z-40 mt-1 max-h-[min(22rem,calc(100vh-5rem))] overflow-y-auto rounded-lg border border-border bg-background p-1 text-foreground shadow-lg"
         >
-          <Show
-            when={filteredModels().length > 0}
-            fallback={
-              <p class="py-6 text-center text-sm text-muted-foreground">
-                {searchQuery.pending() ? "Loading models..." : "No model found."}
-              </p>
-            }
-          >
-            <div class="space-y-1">
-              <p class="px-2 py-1.5 text-xs font-medium text-muted-foreground">Models</p>
-              <For each={filteredModels()}>
-                {(model, index) => (
-                  <button
-                    id={`model-search-option-${index()}`}
+          {(filteredModels.length > 0 ? (<>
+            <div className="space-y-1">
+              <p className="px-2 py-1.5 text-xs font-medium text-muted-foreground">Models</p>
+              {filteredModels.map((model, index) => (<button key={model.id}
+                    id={`model-search-option-${index}`}
                     type="button"
                     role="option"
-                    aria-selected={activeSuggestionIndex() === index()}
-                    class={`flex w-full cursor-pointer items-start gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none transition-colors [contain-intrinsic-size:auto_3.25rem] [content-visibility:auto] ${
-                      activeSuggestionIndex() === index()
+                    aria-selected={activeSuggestionIndex === index}
+                    className={`flex w-full cursor-pointer items-start gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none transition-colors [contain-intrinsic-size:auto_3.25rem] [content-visibility:auto] ${
+                      activeSuggestionIndex === index
                         ? "bg-accent text-accent-foreground"
                         : "hover:bg-accent hover:text-accent-foreground"
                     }`}
-                    onMouseEnter={() => setActiveSuggestionIndex(index())}
+                    onMouseEnter={() => setActiveSuggestionIndex(index)}
                     onMouseDown={(event) => {
                       event.preventDefault();
                       void selectModel(model);
                     }}
                   >
-                    <div class="min-w-0 flex-1">
-                      <p class="truncate font-mono text-xs sm:text-sm">{model.id}</p>
-                      <div class="mt-1 flex flex-wrap gap-1.5">
-                        <For each={model.providers}>
-                          {(provider) => (
-                            <UiBadge variant="outline" class="text-[10px] font-normal">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-mono text-xs sm:text-sm">{model.id}</p>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {model.providers.map((provider) => (<UiBadge key={provider} variant="outline" className="text-[10px] font-normal">
                               {labelOf(provider)}
-                            </UiBadge>
-                          )}
-                        </For>
+                            </UiBadge>))}
                       </div>
                     </div>
-                  </button>
-                )}
-              </For>
-              <Show when={hasMoreMatches()}>
-                <p class="px-2 py-1.5 text-xs text-muted-foreground">Refine your search to see more.</p>
-              </Show>
+                  </button>))}
+              {(hasMoreMatches && (<>
+                <p className="px-2 py-1.5 text-xs text-muted-foreground">Refine your search to see more.</p>
+              </>))}
             </div>
-          </Show>
+          </>) : (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                {searchQuery.isPending ? "Loading models..." : "No model found."}
+              </p>
+            ))}
         </div>
-      </Show>
+      </>))}
     </div>
   );
 }

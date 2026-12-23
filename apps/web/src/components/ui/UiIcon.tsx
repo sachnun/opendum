@@ -1,5 +1,4 @@
-import { Dynamic } from "solid-js/web";
-import type { Component, JSX } from "solid-js";
+import type { ComponentType } from "react";
 import {
   Activity,
   ArrowDown,
@@ -61,9 +60,9 @@ import {
   UserPlus,
   Wrench,
   X,
-} from "lucide-solid";
+} from "lucide-react";
 
-const icons: Record<string, Component<{ class?: string }>> = {
+const icons: Record<string, ComponentType<{ className?: string }>> = {
   "i-lucide-activity": Activity,
   "i-lucide-alert-circle": CircleAlert,
   "i-lucide-arrow-down": ArrowDown,
@@ -130,10 +129,11 @@ const icons: Record<string, Component<{ class?: string }>> = {
 export interface UiIconProps {
   name: string;
   class?: string;
+  className?: string;
   [key: string]: unknown;
 }
 
-export function UiIcon(props: UiIconProps): JSX.Element {
-  const icon = () => icons[props.name] ?? CircleDashed;
-  return <Dynamic component={icon()} class={props.class} aria-hidden="true" />;
+export function UiIcon(props: UiIconProps) {
+  const Icon = icons[props.name] ?? CircleDashed;
+  return <Icon className={props.className ?? props.class} aria-hidden="true" />;
 }

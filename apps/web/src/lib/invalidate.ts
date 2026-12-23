@@ -8,7 +8,7 @@ import type {
   AccountDetailItem,
   ProviderDetailData,
 } from "~/lib/api-types";
-import { clearQueries, patchQuery, refreshQueries } from "~/lib/query";
+import { queryClient } from "~/lib/query-client";
 import { dataKeys } from "~/lib/data-keys";
 
 type ShellAccountSummary = {
@@ -24,16 +24,18 @@ type PageData = {
   options: ApiKeyOptions;
 };
 
-function patchQueryData<T>(key: string, patcher: (value: T) => T) {
-  patchQuery(key, patcher);
+type DataKey = readonly string[];
+
+function patchQueryData<T>(key: DataKey, patcher: (value: T) => T) {
+  queryClient.setQueryData<T>(key, (current) => (current === undefined ? current : patcher(current)));
 }
 
-function refreshData(keys: string | string[]) {
-  return refreshQueries(keys);
+function refreshData(keys: readonly DataKey[]) {
+  return Promise.all(keys.map((key) => queryClient.refetchQueries({ queryKey: key, exact: true }))).then(() => undefined);
 }
 
-function clearData(keys: string | string[]) {
-  clearQueries(keys);
+function clearData(keys: readonly DataKey[]) {
+  for (const key of keys) queryClient.removeQueries({ queryKey: key, exact: true });
 }
 
 function replacePinnedProvider(providers: string[], provider: string, pinned: boolean): string[] {

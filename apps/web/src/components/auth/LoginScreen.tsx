@@ -1,5 +1,4 @@
-import { Show, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js";
-import { useSearchParams } from "@solidjs/router";
+import { useEffect, useRef, useState } from "react";
 import { startSignIn } from "~/lib/auth";
 import { startTetrisBackground } from "~/lib/tetris-background";
 import { UiIcon } from "~/components/ui/UiIcon";
@@ -16,74 +15,71 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
 const PROVIDER_BUTTON_CLASS =
   "relative inline-flex size-10 shrink-0 cursor-pointer items-center justify-center gap-2 overflow-visible whitespace-nowrap rounded-full border border-border/70 bg-background/80 text-sm font-medium text-foreground shadow-none outline-none transition-all hover:bg-muted/60 hover:text-accent-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0";
 
-export function LoginScreen(): JSX.Element {
-  const [searchParams] = useSearchParams<{ redirect?: string; error?: string }>();
-  const [loadingProvider, setLoadingProvider] = createSignal<SocialProvider | null>(null);
-  let tetrisCanvas: HTMLCanvasElement | undefined;
+export function LoginScreen(props: { redirect?: string; error?: string }) {
+  const [loadingProvider, setLoadingProvider] = useState<SocialProvider | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const redirectTarget = createMemo(() => {
-    const redirect = searchParams.redirect;
-    return typeof redirect === "string" && redirect.startsWith("/") && !redirect.startsWith("//") ? redirect : "/";
-  });
+  const redirectTarget =
+    typeof props.redirect === "string" && props.redirect.startsWith("/") && !props.redirect.startsWith("//") ? props.redirect : "/";
 
-  const authError = createMemo(() => {
-    const error = searchParams.error;
+  const authError = (() => {
+    const error = props.error;
     if (!error) return null;
 
     const decodedError = decodeURIComponent(error);
     return AUTH_ERROR_MESSAGES[decodedError] ?? "Sign in failed. Please try again.";
-  });
+  })();
 
   function continueWith(provider: SocialProvider) {
     setLoadingProvider(provider);
-    startSignIn(provider, redirectTarget());
+    startSignIn(provider, redirectTarget);
   }
 
-  onMount(() => {
-    if (!tetrisCanvas) return;
-    const stop = startTetrisBackground(tetrisCanvas);
-    onCleanup(stop);
-  });
+  useEffect(() => {
+    if (!canvasRef.current) return;
+    const stop = startTetrisBackground(canvasRef.current);
+    return stop;
+  }, []);
 
   return (
-    <div class="relative flex h-dvh overflow-hidden bg-background">
-      <canvas ref={tetrisCanvas} aria-hidden="true" class="pointer-events-none fixed inset-0 z-0 opacity-100" />
+    <div className="relative flex h-dvh overflow-hidden bg-background">
+      <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 opacity-100" />
       <div
-        class="pointer-events-none fixed inset-0 z-0"
+        className="pointer-events-none fixed inset-0 z-0"
         style={{
           background:
             "radial-gradient(circle at center, transparent 0%, oklch(0.145 0 0 / 0.18) 48%, var(--background) 100%)",
         }}
       />
 
-      <div class="relative z-10 mx-auto flex h-full w-full max-w-md flex-col items-center justify-center px-4 text-center">
-        <h1 class="text-3xl font-bold tracking-tighter sm:text-4xl">Opendum</h1>
-        <p class="mt-4 font-mono text-sm text-muted-foreground">Your dummy, one proxy.</p>
+      <div className="relative z-10 mx-auto flex h-full w-full max-w-md flex-col items-center justify-center px-4 text-center">
+        <h1 className="text-3xl font-bold tracking-tighter sm:text-4xl">Opendum</h1>
+        <p className="mt-4 font-mono text-sm text-muted-foreground">Your dummy, one proxy.</p>
 
-        <Show when={authError()}>
+        {authError && (
           <div
             role="alert"
-            class="relative mt-6 grid w-full grid-cols-[calc(var(--spacing)*4)_1fr] items-start gap-x-3 gap-y-0.5 rounded-lg border bg-card px-4 py-3 text-left text-sm text-destructive"
+            className="relative mt-6 grid w-full grid-cols-[calc(var(--spacing)*4)_1fr] items-start gap-x-3 gap-y-0.5 rounded-lg border bg-card px-4 py-3 text-left text-sm text-destructive"
           >
-            <UiIcon name="i-lucide-circle-alert" class="size-4 translate-y-0.5 text-current" />
-            <div class="col-start-2 grid justify-items-start gap-1 text-sm text-destructive/90">{authError()}</div>
+            <UiIcon name="i-lucide-circle-alert" className="size-4 translate-y-0.5 text-current" />
+            <div className="col-start-2 grid justify-items-start gap-1 text-sm text-destructive/90">{authError}</div>
           </div>
-        </Show>
+        )}
 
-        <div class="mt-8 flex flex-col items-center gap-3">
-          <div class="flex items-center justify-center gap-3">
+        <div className="mt-8 flex flex-col items-center gap-3">
+          <div className="flex items-center justify-center gap-3">
             <button
               type="button"
               aria-label="Continue with Google"
-              disabled={loadingProvider() !== null}
-              class={PROVIDER_BUTTON_CLASS}
+              disabled={loadingProvider !== null}
+              className={PROVIDER_BUTTON_CLASS}
               onClick={() => continueWith("google")}
             >
-              <Show when={loadingProvider() === "google"}>
-                <span class="absolute inset-0 rounded-full border border-primary/70 animate-ping" aria-hidden="true" />
-              </Show>
+              {loadingProvider === "google" && (
+                <span className="absolute inset-0 rounded-full border border-primary/70 animate-ping" aria-hidden="true" />
+              )}
               <svg
-                class={`h-5 w-5 transition-transform ${loadingProvider() === "google" ? "animate-pulse scale-110" : ""}`}
+                className={`h-5 w-5 transition-transform ${loadingProvider === "google" ? "animate-pulse scale-110" : ""}`}
                 viewBox="0 0 48 48"
                 aria-hidden="true"
               >

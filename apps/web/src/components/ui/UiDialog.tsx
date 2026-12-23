@@ -1,6 +1,6 @@
-import { Dialog } from "@ark-ui/solid/dialog";
-import { Show, type JSX } from "solid-js";
-import { Portal } from "solid-js/web";
+import { Dialog } from "@ark-ui/react/dialog";
+import { Portal } from "@ark-ui/react/portal";
+import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { UiIcon } from "~/components/ui/UiIcon";
 
@@ -17,11 +17,11 @@ export interface UiDialogProps {
     content?: string;
     close?: string;
   };
-  children?: JSX.Element;
-  content?: JSX.Element;
+  children?: ReactNode;
+  content?: ReactNode;
 }
 
-export function UiDialog(props: UiDialogProps): JSX.Element {
+export function UiDialog(props: UiDialogProps) {
   return (
     <Dialog.Root
       open={props.open}
@@ -34,30 +34,30 @@ export function UiDialog(props: UiDialogProps): JSX.Element {
     >
       <Portal>
         <Dialog.Backdrop
-          class={cn(
+          className={cn(
             "fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
             props.ui?.overlay
           )}
         />
         <Dialog.Positioner>
           <Dialog.Content
-            class={cn(
+            className={cn(
               "fixed left-1/2 top-1/2 z-50 flex max-h-[85dvh] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-lg border border-border bg-background p-6 text-foreground shadow-lg outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:max-w-lg",
               props.ui?.content
             )}
           >
             {props.content ?? props.children}
-            <Show when={props.showClose ?? true}>
+            {(props.showClose ?? true) && (
               <Dialog.CloseTrigger
-                class={cn(
+                className={cn(
                   "absolute right-4 top-4 cursor-pointer rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:outline-none disabled:cursor-default disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
                   props.ui?.close
                 )}
               >
-                <UiIcon name="i-lucide-x" class="size-4" />
-                <span class="sr-only">Close</span>
+                <UiIcon name="i-lucide-x" className="size-4" />
+                <span className="sr-only">Close</span>
               </Dialog.CloseTrigger>
-            </Show>
+            )}
           </Dialog.Content>
         </Dialog.Positioner>
       </Portal>

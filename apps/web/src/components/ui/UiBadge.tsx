@@ -1,10 +1,11 @@
-import type { JSX } from "solid-js";
+import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 
 export interface UiBadgeProps {
   variant?: "default" | "secondary" | "destructive" | "outline" | "ghost" | "link";
   class?: string | string[];
-  children?: JSX.Element;
+  className?: string | string[];
+  children?: ReactNode;
 }
 
 const variantClasses = {
@@ -16,13 +17,14 @@ const variantClasses = {
   link: "text-primary underline-offset-4",
 };
 
-export function UiBadge(props: UiBadgeProps): JSX.Element {
+export function UiBadge(props: UiBadgeProps) {
   return (
     <span
-      class={cn(
+      className={cn(
         "inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap rounded-full border border-transparent px-2 py-0.5 text-xs font-medium transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [&>svg]:size-3",
         variantClasses[props.variant ?? "default"],
-        props.class
+        props.class,
+        props.className
       )}
     >
       {props.children}

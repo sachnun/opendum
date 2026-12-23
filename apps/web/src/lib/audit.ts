@@ -1,7 +1,7 @@
-import { createSignal } from "solid-js";
+import { useSyncExternalStore } from "react";
 import type { AuditInfo, MeData } from "~/lib/api-types";
 import { dataKeys } from "~/lib/data-keys";
-import { refreshQueries, queryEntry } from "~/lib/query";
+import { queryClient } from "~/lib/query-client";
 import { quotaStore } from "~/lib/quota-store";
 
 const emptyAuditInfo: AuditInfo = {
@@ -10,19 +10,42 @@ const emptyAuditInfo: AuditInfo = {
   user: null,
 };
 
-const [auditRefreshVersion, setAuditRefreshVersion] = createSignal(0);
-const [me, setMe] = createSignal<MeData | null>(null);
+let meSnapshot: MeData | null = null;
+let versionSnapshot = 0;
 
-export const auditState = { auditRefreshVersion, me, setMe };
+const listeners = new Set<() => void>();
+
+function emit(): void {
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function setMe(next: MeData | null): void {
+  meSnapshot = next;
+  emit();
+}
+
+export function useAuditMe(): MeData | null {
+  return useSyncExternalStore(subscribe, () => meSnapshot, () => meSnapshot);
+}
+
+export function useAuditRefreshVersion(): number {
+  return useSyncExternalStore(subscribe, () => versionSnapshot, () => versionSnapshot);
+}
 
 export function syncMeFromQuery(): void {
-  const entry = queryEntry<MeData>(dataKeys.me);
-  if (!entry) return;
-  setMe(entry.data() ?? null);
+  const entry = queryClient.getQueryData<MeData>(dataKeys.me);
+  setMe(entry ?? null);
 }
 
 export function audit(): AuditInfo {
-  return me()?.audit ?? emptyAuditInfo;
+  return meSnapshot?.audit ?? emptyAuditInfo;
 }
 
 export function isAuditMode(): boolean {
@@ -34,9 +57,20 @@ export function auditUser() {
   return audit().user;
 }
 
+export function useIsAuditMode(): boolean {
+  useAuditMe();
+  return isAuditMode();
+}
+
+export function useAuditUser() {
+  useAuditMe();
+  return auditUser();
+}
+
 export async function refreshAfterAudit(): Promise<void> {
-  setAuditRefreshVersion((version) => version + 1);
+  versionSnapshot += 1;
+  emit();
   quotaStore.reset();
-  await refreshQueries([dataKeys.me]);
+  await queryClient.refetchQueries({ queryKey: dataKeys.me, exact: true });
   syncMeFromQuery();
 }

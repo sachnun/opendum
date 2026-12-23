@@ -1,7 +1,7 @@
+import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { CalendarDate, today, getLocalTimeZone, type DateValue } from "@internationalized/date";
-import { createSignal } from "solid-js";
 import { UiCalendar } from "~/components/ui/UiCalendar";
 
 function Harness(props: {
@@ -9,11 +9,11 @@ function Harness(props: {
   onPick?: (value: DateValue | undefined) => void;
   disabled?: (date: DateValue) => boolean;
 }) {
-  const [value, setValue] = createSignal<CalendarDate | undefined>(props.initial);
+  const [value, setValue] = useState<CalendarDate | undefined>(props.initial);
 
   return (
     <UiCalendar
-      value={value()}
+      value={value}
       onValueChange={(next) => {
         setValue(next as CalendarDate | undefined);
         props.onPick?.(next);
@@ -29,34 +29,34 @@ afterEach(() => cleanup());
 
 describe("UiCalendar", () => {
   test("renders a full six week grid", () => {
-    render(() => <Harness initial={new CalendarDate(2026, 3, 15)} />);
+    render(<Harness initial={new CalendarDate(2026, 3, 15)} />);
 
     expect(screen.getAllByRole("row")).toHaveLength(7);
     expect(screen.getAllByRole("columnheader")).toHaveLength(7);
   });
 
   test("shows the month heading for the selected value", () => {
-    render(() => <Harness initial={new CalendarDate(2026, 3, 15)} />);
+    render(<Harness initial={new CalendarDate(2026, 3, 15)} />);
 
     expect(screen.getByText(/March 2026/)).toBeInTheDocument();
   });
 
   test("moves to the previous and next month", () => {
-    render(() => <Harness initial={new CalendarDate(2026, 3, 15)} />);
+    render(<Harness initial={new CalendarDate(2026, 3, 15)} />);
 
-    screen.getByRole("button", { name: "Next month" }).click();
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }));
     expect(screen.getByText(/April 2026/)).toBeInTheDocument();
 
-    screen.getByRole("button", { name: "Previous month" }).click();
-    screen.getByRole("button", { name: "Previous month" }).click();
+    fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+    fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
     expect(screen.getByText(/February 2026/)).toBeInTheDocument();
   });
 
   test("reports the picked day", () => {
     const onPick = vi.fn();
-    render(() => <Harness initial={new CalendarDate(2026, 3, 15)} onPick={onPick} />);
+    render(<Harness initial={new CalendarDate(2026, 3, 15)} onPick={onPick} />);
 
-    dayButton(20).click();
+    fireEvent.click(dayButton(20));
 
     const picked = onPick.mock.calls[0]?.[0] as CalendarDate;
     expect(picked.year).toBe(2026);
@@ -65,7 +65,7 @@ describe("UiCalendar", () => {
   });
 
   test("disables dates rejected by the guard", () => {
-    render(() => <Harness initial={new CalendarDate(2026, 3, 15)} disabled={(date) => (date as CalendarDate).day === 10} />);
+    render(<Harness initial={new CalendarDate(2026, 3, 15)} disabled={(date) => (date as CalendarDate).day === 10} />);
 
     expect(dayButton(10)).toBeDisabled();
     expect(dayButton(11)).toBeEnabled();
@@ -74,7 +74,7 @@ describe("UiCalendar", () => {
   test("highlights today", () => {
     const now = today(getLocalTimeZone());
     const initialDay = now.day === 1 ? 2 : 1;
-    render(() => <Harness initial={new CalendarDate(now.year, now.month, initialDay)} />);
+    render(<Harness initial={new CalendarDate(now.year, now.month, initialDay)} />);
 
     expect(dayButton(now.day).className).toContain("bg-accent");
   });

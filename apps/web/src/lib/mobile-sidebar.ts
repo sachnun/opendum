@@ -1,26 +1,38 @@
-import { createSignal } from "solid-js";
+import { useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type SyntheticEvent } from "react";
 
 const CLOSE_THRESHOLD_PX = 96;
 
-export function createMobileSidebar() {
-  const [mobileOpen, setMobileOpen] = createSignal(false);
-  const [dragX, setDragX] = createSignal(0);
-  const [isDragging, setIsDragging] = createSignal(false);
-  let swipeStartX: number | null = null;
-  let swipePointerId: number | null = null;
-  let suppressClick = false;
-  let swipeResetTimer: ReturnType<typeof setTimeout> | null = null;
+export function useMobileSidebar() {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [dragX, setDragX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const swipeStartXRef = useRef<number | null>(null);
+  const swipePointerIdRef = useRef<number | null>(null);
+  const suppressClickRef = useRef(false);
+  const swipeResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragXRef = useRef(0);
+  const isDraggingRef = useRef(false);
+
+  function updateDragX(next: number): void {
+    dragXRef.current = next;
+    setDragX(next);
+  }
+
+  function updateIsDragging(next: boolean): void {
+    isDraggingRef.current = next;
+    setIsDragging(next);
+  }
 
   function resetSwipe() {
-    if (swipeResetTimer) {
-      clearTimeout(swipeResetTimer);
-      swipeResetTimer = null;
+    if (swipeResetTimerRef.current) {
+      clearTimeout(swipeResetTimerRef.current);
+      swipeResetTimerRef.current = null;
     }
 
-    swipeStartX = null;
-    swipePointerId = null;
-    setIsDragging(false);
-    setDragX(0);
+    swipeStartXRef.current = null;
+    swipePointerIdRef.current = null;
+    updateIsDragging(false);
+    updateDragX(0);
   }
 
   function closeMobileSidebar(raw?: unknown) {
@@ -28,10 +40,10 @@ export function createMobileSidebar() {
     setMobileOpen(false);
 
     if (keepDragOffset) {
-      swipeStartX = null;
-      swipePointerId = null;
-      setIsDragging(false);
-      swipeResetTimer = setTimeout(resetSwipe, 350);
+      swipeStartXRef.current = null;
+      swipePointerIdRef.current = null;
+      updateIsDragging(false);
+      swipeResetTimerRef.current = setTimeout(resetSwipe, 350);
       return;
     }
 
@@ -43,15 +55,15 @@ export function createMobileSidebar() {
     setMobileOpen(true);
   }
 
-  function overlayClick(event: MouseEvent) {
-    if (suppressClick) {
-      suppressClick = false;
+  function overlayClick(event: ReactMouseEvent) {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
       event.preventDefault();
       event.stopPropagation();
       return;
     }
 
-    if (isDragging() || dragX() !== 0) {
+    if (isDraggingRef.current || dragXRef.current !== 0) {
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -60,48 +72,48 @@ export function createMobileSidebar() {
     closeMobileSidebar();
   }
 
-  function sheetPointerDown(event: Event) {
-    if (swipeStartX === null) return;
+  function sheetPointerDown(event: SyntheticEvent) {
+    if (swipeStartXRef.current === null) return;
     event.preventDefault();
   }
 
-  function overlayPointerDown(event: PointerEvent) {
-    if (!mobileOpen()) return;
+  function overlayPointerDown(event: ReactPointerEvent) {
+    if (!mobileOpen) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
 
-    swipeStartX = event.clientX;
-    swipePointerId = event.pointerId;
-    setIsDragging(false);
-    setDragX(0);
+    swipeStartXRef.current = event.clientX;
+    swipePointerIdRef.current = event.pointerId;
+    updateIsDragging(false);
+    updateDragX(0);
   }
 
-  function overlayPointerMove(event: PointerEvent) {
-    if (swipeStartX === null || swipePointerId !== event.pointerId) return;
+  function overlayPointerMove(event: ReactPointerEvent) {
+    if (swipeStartXRef.current === null || swipePointerIdRef.current !== event.pointerId) return;
 
-    const deltaX = event.clientX - swipeStartX;
+    const deltaX = event.clientX - swipeStartXRef.current;
     if (deltaX >= 0) {
-      if (isDragging()) event.preventDefault();
-      setDragX(0);
+      if (isDraggingRef.current) event.preventDefault();
+      updateDragX(0);
       return;
     }
 
-    setIsDragging(true);
-    setDragX(deltaX);
+    updateIsDragging(true);
+    updateDragX(deltaX);
     event.preventDefault();
   }
 
-  function finishSwipe(event?: PointerEvent) {
-    if (event && swipePointerId !== event.pointerId) return;
+  function finishSwipe(event?: ReactPointerEvent) {
+    if (event && swipePointerIdRef.current !== event.pointerId) return;
 
-    const wasDragging = isDragging();
-    const shouldClose = Math.abs(dragX()) >= CLOSE_THRESHOLD_PX;
+    const wasDragging = isDraggingRef.current;
+    const shouldClose = Math.abs(dragXRef.current) >= CLOSE_THRESHOLD_PX;
     if (shouldClose) {
       closeMobileSidebar({ keepDragOffset: true });
       return;
     }
 
     resetSwipe();
-    suppressClick = wasDragging;
+    suppressClickRef.current = wasDragging;
   }
 
   return {

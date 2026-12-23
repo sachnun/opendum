@@ -1,4 +1,4 @@
-import { Show, createSignal, type JSX } from "solid-js";
+import { useState } from "react";
 import { api } from "~/api";
 import { errorText, settle } from "~/lib/settle";
 import { cn } from "~/lib/utils";
@@ -25,19 +25,19 @@ export interface EditableApiKeyNameProps {
   onRefreshMe?: () => void;
 }
 
-export function EditableApiKeyName(props: EditableApiKeyNameProps): JSX.Element {
-  const [editDialogOpen, setEditDialogOpen] = createSignal(false);
-  const [newName, setNewName] = createSignal(props.name ?? "");
-  const [apiKeyValue, setApiKeyValue] = createSignal("");
-  const [revealedApiKey, setRevealedApiKey] = createSignal<string | null>(null);
-  const [isDirty, setIsDirty] = createSignal(false);
-  const [isUpdating, setIsUpdating] = createSignal(false);
-  const [isRevealing, setIsRevealing] = createSignal(false);
-  const [errorMessage, setErrorMessage] = createSignal("");
+export function EditableApiKeyName(props: EditableApiKeyNameProps) {
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [newName, setNewName] = useState(props.name ?? "");
+  const [apiKeyValue, setApiKeyValue] = useState("");
+  const [revealedApiKey, setRevealedApiKey] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [isRevealing, setIsRevealing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
   const maskedApiKey = () => props.keyPreview || "********";
-  const normalizedValue = () => apiKeyValue().trim();
-  const saveCostsPoints = () => isDirty() && normalizedValue() !== revealedApiKey();
+  const normalizedValue = () => apiKeyValue.trim();
+  const saveCostsPoints = () => isDirty && normalizedValue() !== revealedApiKey;
   const costLabel = () => UPDATE_COST.toLocaleString("en-US");
   const hasInsufficientPoints = () => saveCostsPoints() && (props.pointsBalance ?? 0) < UPDATE_COST;
   const validationError = () => {
@@ -58,7 +58,7 @@ export function EditableApiKeyName(props: EditableApiKeyNameProps): JSX.Element 
   }
 
   async function reveal() {
-    if (props.readonly || revealedApiKey() || isRevealing()) return;
+    if (props.readonly || revealedApiKey || isRevealing) return;
     setIsRevealing(true);
     setErrorMessage("");
     const updated = await settle(() => api.apiKeys.reveal({ id: props.id }));
@@ -77,7 +77,7 @@ export function EditableApiKeyName(props: EditableApiKeyNameProps): JSX.Element 
   }
 
   function markDirty() {
-    if (!revealedApiKey()) return;
+    if (!revealedApiKey) return;
     setIsDirty(true);
   }
 
@@ -90,7 +90,7 @@ export function EditableApiKeyName(props: EditableApiKeyNameProps): JSX.Element 
     const updated = await settle(() =>
       api.apiKeys.updateName({
         id: props.id,
-        name: newName(),
+        name: newName,
         ...(saveCostsPoints() ? { key: normalizedValue() } : {}),
       })
     );
@@ -110,43 +110,43 @@ export function EditableApiKeyName(props: EditableApiKeyNameProps): JSX.Element 
   }
 
   return (
-    <div class="flex min-w-0 items-center gap-1.5">
-      <Show when={props.showTitle ?? true}>
-        <span class="min-w-0 truncate text-lg font-semibold">{props.name ?? ""}</span>
-      </Show>
-      <Show when={props.showEditButton ?? true}>
+    <div className="flex min-w-0 items-center gap-1.5">
+      {((props.showTitle ?? true) && (<>
+        <span className="min-w-0 truncate text-lg font-semibold">{props.name ?? ""}</span>
+      </>))}
+      {((props.showEditButton ?? true) && (<>
         <UiTooltip text="Edit" disabled={props.readonly}>
           <UiButton
             variant="outline"
             size="icon-sm"
-            class="h-8 w-8"
+            className="h-8 w-8"
             disabled={props.readonly}
             onClick={openDialog}
           >
-            <UiIcon name="i-lucide-pencil" class="size-4" />
+            <UiIcon name="i-lucide-pencil" className="size-4" />
           </UiButton>
         </UiTooltip>
-      </Show>
+      </>))}
 
       <UiDialog
-        open={editDialogOpen()}
+        open={editDialogOpen}
         onOpenChange={setEditDialogOpen}
         ui={{ content: "sm:max-w-md" }}
         content={
           <>
-            <Show when={errorMessage()}>
-              <div class="rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {errorMessage()}
+            {(errorMessage && (<>
+              <div className="rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {errorMessage}
               </div>
-            </Show>
-            <label class="grid gap-1 text-sm font-medium">
+            </>))}
+            <label className="grid gap-1 text-sm font-medium">
               <span>
-                Name <span class="text-destructive">*</span>
+                Name <span className="text-destructive">*</span>
               </span>
               <input
-                value={newName()}
-                onInput={(event) => setNewName(event.currentTarget.value)}
-                class="h-9 rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                value={newName}
+                onChange={(event) => setNewName(event.currentTarget.value)}
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 placeholder="My API Key"
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -156,21 +156,21 @@ export function EditableApiKeyName(props: EditableApiKeyNameProps): JSX.Element 
                 }}
               />
             </label>
-            <label class="grid gap-1 text-sm font-medium">
+            <label className="grid gap-1 text-sm font-medium">
               <span>API Key</span>
-              <div class="relative">
+              <div className="relative">
                 <input
-                  value={apiKeyValue()}
-                  class={cn(
+                  value={apiKeyValue}
+                  className={cn(
                     "h-9 w-full rounded-md border bg-background px-3 pr-9 font-mono text-sm outline-none focus-visible:ring-[3px]",
                     validationError()
                       ? "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/20"
                       : "border-input focus-visible:border-ring focus-visible:ring-ring/50"
                   )}
-                  readOnly={!revealedApiKey() || isRevealing()}
+                  readOnly={!revealedApiKey || isRevealing}
                   onFocus={() => void reveal()}
                   onClick={() => void reveal()}
-                  onInput={(event) => {
+                  onChange={(event) => {
                     setApiKeyValue(event.currentTarget.value);
                     markDirty();
                   }}
@@ -181,33 +181,33 @@ export function EditableApiKeyName(props: EditableApiKeyNameProps): JSX.Element 
                     }
                   }}
                 />
-                <Show when={isRevealing()}>
+                {(isRevealing && (<>
                   <UiIcon
                     name="i-lucide-loader-2"
-                    class="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
+                    className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
                   />
-                </Show>
+                </>))}
               </div>
-              <Show when={validationError()}>
-                <span class="text-xs font-normal text-destructive">{validationError()}</span>
-              </Show>
-              <Show when={!validationError() && hasInsufficientPoints()}>
-                <span class="text-xs font-normal text-destructive">Not enough points.</span>
-              </Show>
+              {(validationError() && (<>
+                <span className="text-xs font-normal text-destructive">{validationError()}</span>
+              </>))}
+              {(!validationError() && hasInsufficientPoints() && (<>
+                <span className="text-xs font-normal text-destructive">Not enough points.</span>
+              </>))}
             </label>
-            <div class="flex justify-end gap-2">
+            <div className="flex justify-end gap-2">
               <UiButton variant="outline" onClick={() => setEditDialogOpen(false)}>
                 Cancel
               </UiButton>
               <UiButton
-                class="w-24 transition-colors"
-                disabled={isUpdating() || isRevealing() || Boolean(validationError()) || hasInsufficientPoints()}
+                className="w-24 transition-colors"
+                disabled={isUpdating || isRevealing || Boolean(validationError()) || hasInsufficientPoints()}
                 onClick={() => void updateName()}
               >
-                <Show when={!isUpdating() && saveCostsPoints()} fallback={isUpdating() ? "Saving..." : "Save"}>
-                  <PointCoinIcon reverse class="size-5 shrink-0 text-foreground/85 drop-shadow-[0_0_0.35rem_rgba(255,255,255,0.18)]" />
+                {(!isUpdating && saveCostsPoints() ? (<>
+                  <PointCoinIcon reverse className="size-5 shrink-0 text-foreground/85 drop-shadow-[0_0_0.35rem_rgba(255,255,255,0.18)]" />
                   {costLabel()}
-                </Show>
+                </>) : (isUpdating ? "Saving..." : "Save"))}
               </UiButton>
             </div>
           </>

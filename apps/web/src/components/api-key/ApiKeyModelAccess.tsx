@@ -1,9 +1,9 @@
-import { createMemo, createSignal, type JSX } from "solid-js";
+import { useState } from "react";
 import { compareIds } from "@opendum/models/sort";
 import type { AccessMode } from "~/lib/access-draft";
 import { api } from "~/api";
 import { errorText, settle } from "~/lib/settle";
-import { ApiKeyAccessPicker, type AccessDraft, type AccessTarget } from "~/components/api-key/ApiKeyAccessPicker";
+import { ApiKeyAccessPicker, type AccessDraft } from "~/components/api-key/ApiKeyAccessPicker";
 
 export interface ApiKeyModelAccessProps {
   apiKeyId: string;
@@ -14,16 +14,16 @@ export interface ApiKeyModelAccessProps {
   onUpdated: (value: { mode: AccessMode; models: string[] }) => void;
 }
 
-export function ApiKeyModelAccess(props: ApiKeyModelAccessProps): JSX.Element {
-  const [mode, setMode] = createSignal<AccessMode>(props.initialMode);
-  const [models, setModels] = createSignal<string[]>(props.initialModels);
-  const [isSaving, setIsSaving] = createSignal(false);
-  const [error, setError] = createSignal("");
-  const [saved, setSaved] = createSignal<AccessDraft>({ mode: props.initialMode, ids: props.initialModels });
+export function ApiKeyModelAccess(props: ApiKeyModelAccessProps) {
+  const [mode, setMode] = useState<AccessMode>(props.initialMode);
+  const [models, setModels] = useState<string[]>(props.initialModels);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState<AccessDraft>({ mode: props.initialMode, ids: props.initialModels });
 
-  const targets = createMemo<AccessTarget[]>(() =>
+  const targets = ((() =>
     props.availableModels.map((model) => ({ id: model, label: model, mono: true }))
-  );
+  )());
 
   async function save(value: { mode: AccessMode; ids: string[] }) {
     setIsSaving(true);
@@ -49,17 +49,17 @@ export function ApiKeyModelAccess(props: ApiKeyModelAccessProps): JSX.Element {
 
   return (
     <ApiKeyAccessPicker
-      mode={mode()}
+      mode={mode}
       onModeChange={setMode}
-      ids={models()}
+      ids={models}
       onIdsChange={setModels}
-      saved={saved()}
-      isSaving={isSaving()}
-      error={error()}
+      saved={saved}
+      isSaving={isSaving}
+      error={error}
       onSave={(value) => void save(value)}
       title="Models"
       noun="model"
-      targets={targets()}
+      targets={targets}
       searchText={(target) => target.label}
       initialMode={props.initialMode}
       initialIds={props.initialModels}

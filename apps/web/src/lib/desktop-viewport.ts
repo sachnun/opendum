@@ -1,20 +1,17 @@
-import { createSignal, onCleanup, onMount, type Accessor } from "solid-js";
+import { useEffect, useState } from "react";
 
-export function createDesktopViewport(query = "(min-width: 768px)"): Accessor<boolean> {
-  const [isDesktopViewport, setIsDesktopViewport] = createSignal(true);
-  let mediaQuery: MediaQueryList | null = null;
+export function useDesktopViewport(query = "(min-width: 768px)"): boolean {
+  const [isDesktopViewport, setIsDesktopViewport] = useState(true);
 
-  const sync = (event: MediaQueryListEvent | MediaQueryList) => setIsDesktopViewport(event.matches);
-
-  onMount(() => {
-    mediaQuery = window.matchMedia(query);
-    sync(mediaQuery);
+  useEffect(() => {
+    const mediaQuery = window.matchMedia(query);
+    setIsDesktopViewport(mediaQuery.matches);
+    const sync = (event: MediaQueryListEvent) => setIsDesktopViewport(event.matches);
     mediaQuery.addEventListener("change", sync);
-  });
-
-  onCleanup(() => {
-    mediaQuery?.removeEventListener("change", sync);
-  });
+    return () => {
+      mediaQuery.removeEventListener("change", sync);
+    };
+  }, [query]);
 
   return isDesktopViewport;
 }
