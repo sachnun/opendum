@@ -16,6 +16,8 @@ const STREAM_TIMEOUT_MS = 60 * 1000;
 const STREAM_HEARTBEAT_MS = 15 * 1000;
 const RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
 
+export const MAX_REQUEST_BODY_BYTES = 128 * 1024 * 1024;
+
 const nodeEnv = Config.Literals(["development", "test", "production"], "NODE_ENV").pipe(
   Config.withDefault("development")
 );

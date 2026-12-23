@@ -1,6 +1,4 @@
-import type { AuthInfo, McpServer } from "@modelcontextprotocol/server";
-import { identityFromAuthInfo } from "@opendum/api/mcp/auth";
-import type { McpContext } from "@opendum/api/mcp/types";
+import type { Hyper } from "@hyper/core";
 import { registerAccountTools } from "@opendum/api/mcp/tools/accounts";
 import { registerAnalyticsTools } from "@opendum/api/mcp/tools/analytics";
 import { registerBillingTools } from "@opendum/api/mcp/tools/billing";
@@ -10,21 +8,16 @@ import { registerMetaTools } from "@opendum/api/mcp/tools/meta";
 import { registerModelTools } from "@opendum/api/mcp/tools/models";
 import { registerProviderTools } from "@opendum/api/mcp/tools/providers";
 import { registerSessionTools } from "@opendum/api/mcp/tools/session";
-import type { ToolEnv } from "@opendum/api/mcp/tools/shared";
+import type { McpContext } from "@opendum/api/mcp/types";
 
-export function registerTools(server: McpServer, context: McpContext, authInfo: AuthInfo | undefined): void {
-  const env: ToolEnv = {
-    context,
-    identity: identityFromAuthInfo(authInfo),
-    authHeader: authInfo ? `Bearer ${authInfo.token}` : "",
-  };
-  registerGatewayTools(server, env);
-  registerModelTools(server, env);
-  registerKeyTools(server, env);
-  registerAccountTools(server, env);
-  registerProviderTools(server, env);
-  registerAnalyticsTools(server, env);
-  registerBillingTools(server, env);
-  registerSessionTools(server, env);
-  registerMetaTools(server, env);
+export function registerTools(app: Hyper, context: McpContext): void {
+  registerGatewayTools(app, context);
+  registerModelTools(app, context);
+  registerKeyTools(app, context);
+  registerAccountTools(app, context);
+  registerProviderTools(app, context);
+  registerAnalyticsTools(app, context);
+  registerBillingTools(app, context);
+  registerSessionTools(app, context);
+  registerMetaTools(app, context);
 }

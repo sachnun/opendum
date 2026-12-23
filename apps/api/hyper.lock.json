@@ -1,0 +1,299 @@
+{
+  "schema": 1,
+  "registryUrl": "https://hyperjs.ai",
+  "components": {
+    "auth-jwt": {
+      "version": "1.2.1",
+      "installedAt": "2026-12-23T01:48:22.077Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/auth-jwt/index.ts",
+          "sha256": "bec0bfd5c667f46f338604b0c97f83ca28ab72640e9770cd06b7f1640e14ab10"
+        },
+        {
+          "path": "src/hyper/auth-jwt/jwks.ts",
+          "sha256": "9d1301d4a6f0bf368c8006e5cd6b0307e4f0a8f3b2eee0ebd83dd3f2a72211e2"
+        },
+        {
+          "path": "src/hyper/auth-jwt/jwt.ts",
+          "sha256": "4147ef099762b1502fa7ffa87a290ea1840d93eb2aa62308483022c9631677e8"
+        }
+      ]
+    },
+    "compress": {
+      "version": "1.1.0",
+      "installedAt": "2026-12-23T01:48:22.076Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/compress/index.ts",
+          "sha256": "982b07fed63fd13f6435881b6cca66f988555ce0f47983e8d2e738cc8e69332e"
+        }
+      ]
+    },
+    "context-storage": {
+      "version": "1.0.0",
+      "installedAt": "2026-12-22T03:14:33.129Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/context-storage/index.ts",
+          "sha256": "23acf722a802f433ae5afe4c0afc34940bec66b186bcbd4ef38b632c7e04741a"
+        }
+      ]
+    },
+    "core": {
+      "version": "1.3.1",
+      "installedAt": "2026-12-23T01:48:22.074Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/core/accept.ts",
+          "sha256": "df289c469c4611841a31d9a044fa5432a1c6bc0fc16edc7f020560b1a5bf5bdd"
+        },
+        {
+          "path": "src/hyper/core/adapters/bun.ts",
+          "sha256": "0eae3cf0e51ea64df76338d9e282d78c93f906b4d3d31d1c47cd9a67fd73178b"
+        },
+        {
+          "path": "src/hyper/core/app.ts",
+          "sha256": "d9e4ce279a2126546568705e80e306fb66a0f0e7f2fdf6325a1f542706e5a7d2"
+        },
+        {
+          "path": "src/hyper/core/bun-routes.ts",
+          "sha256": "f1f905cd4db63496560ad6728a7a550de1d9a97ce3de91867eb4442bd3e3fb43"
+        },
+        {
+          "path": "src/hyper/core/client-ip.ts",
+          "sha256": "6a7598ca65dabe4091e041a7b911ef9754d27635d5b82fa2366ffb8e0deaf110"
+        },
+        {
+          "path": "src/hyper/core/context.ts",
+          "sha256": "8b381b6e77c9602c2b75a88f4b41a7d3e57f98b29d653e6f2aa6986d212aeaee"
+        },
+        {
+          "path": "src/hyper/core/decorate.ts",
+          "sha256": "f68faf8004c7dd9b78bb5f8f1cae600fec5eb959cac8fe27e45c9b55994eda73"
+        },
+        {
+          "path": "src/hyper/core/dispatch.ts",
+          "sha256": "573bb66cc3a095141a3de48aafe939312ee5e3471943cbc3b57054b68b8126bc"
+        },
+        {
+          "path": "src/hyper/core/env.ts",
+          "sha256": "837102815683b4bc4776936441acc7d4fade18f4f01558cf465058848d51b3de"
+        },
+        {
+          "path": "src/hyper/core/error.ts",
+          "sha256": "263a9f86d9ae9425f44f4d11d55d0826ed680b1eb6039d41fc63079c116834dc"
+        },
+        {
+          "path": "src/hyper/core/example.ts",
+          "sha256": "a2eb72f9af0d96bdeece06b35b2ee9eba3afede8c70e8d1b8cae1b46333ff3df"
+        },
+        {
+          "path": "src/hyper/core/file.ts",
+          "sha256": "f43255b5497956ea96a00c1a1b0d08aabff066abc0d5256b6e4988fc2c5e96e0"
+        },
+        {
+          "path": "src/hyper/core/group.ts",
+          "sha256": "05c072d62387e38b2a313dc94d349d0398b7d5c883dd199198766f34171b9a8e"
+        },
+        {
+          "path": "src/hyper/core/hash.ts",
+          "sha256": "9394e12ce3577367a76cffaa08ab47e4b24c519e44417c1c10da24e0522da5cb"
+        },
+        {
+          "path": "src/hyper/core/hyper.ts",
+          "sha256": "c315f2a23a4872c07f08780e1a9ebac99c114adebf5895168a2f303f1bb9e210"
+        },
+        {
+          "path": "src/hyper/core/index.ts",
+          "sha256": "423866311c04116792cbe903f80b3e9a2cb10a557065ea61bfe9850df22f7b3d"
+        },
+        {
+          "path": "src/hyper/core/infer.ts",
+          "sha256": "f00baa5e87627474c9941607a7b2428ffbe48404b5f55e93d724ad4a9a3be07a"
+        },
+        {
+          "path": "src/hyper/core/middleware.ts",
+          "sha256": "2c46c082eaf530378e208742ff8e501b34be3bd33bb84456e343be4b7e0b7c7a"
+        },
+        {
+          "path": "src/hyper/core/projection.ts",
+          "sha256": "dce110143e030c8b514fc86a1d48e33aa5c50854470dd436f19d485c7a36bd49"
+        },
+        {
+          "path": "src/hyper/core/request.ts",
+          "sha256": "d0e728a0d520ff8570169cebe10a77287fea1c61f3f3433ffdd4a68427984f22"
+        },
+        {
+          "path": "src/hyper/core/resource.ts",
+          "sha256": "8a1faf72c6056e1ffbefb308146394043a9554c6b4e9fa7118271dfa32e1e5d9"
+        },
+        {
+          "path": "src/hyper/core/response.ts",
+          "sha256": "3f1dbe043723c8137bbff9863c558544de56e5033a6a754be7535baa35d38420"
+        },
+        {
+          "path": "src/hyper/core/route.ts",
+          "sha256": "4ccfaef78a2f544ef20b77050601e7d338fab464ed0de6bb94afc0b7221b7521"
+        },
+        {
+          "path": "src/hyper/core/router.ts",
+          "sha256": "b875a492775c9f454be511273067ff880ea3fafefcae2a2c84c537d7a12736d2"
+        },
+        {
+          "path": "src/hyper/core/security.ts",
+          "sha256": "bd0859dcc97f60c277594096d360c25c7cc7cde6d0ece8df1a95831404b5c89e"
+        },
+        {
+          "path": "src/hyper/core/standard-schema.ts",
+          "sha256": "a40ca4224172f47c1dbd04dbe592b61d0a9dd1d9e6b5b1eac1b9a43e741b1c52"
+        },
+        {
+          "path": "src/hyper/core/sub-app.ts",
+          "sha256": "3e2095351d2324f237a6bd8ddb8c1d36f8b79a9bdee9dd1b422664ed9947b0de"
+        },
+        {
+          "path": "src/hyper/core/timeout.ts",
+          "sha256": "8c8789ff75cb84093d99ebfee9e46602e5bd11a93bc447b08564d9e58fde229c"
+        },
+        {
+          "path": "src/hyper/core/types.ts",
+          "sha256": "94cd8d381af1bee3b6c9bbb94f0f59ca59467df317bba4f8bfb76f63d16e2202"
+        },
+        {
+          "path": "src/hyper/core/url.ts",
+          "sha256": "8d61bb4913f961cbc70004ae3e035c1185dd770aacf7004edadb12eb3af9326d"
+        }
+      ]
+    },
+    "cors": {
+      "version": "1.1.0",
+      "installedAt": "2026-12-22T02:49:07.809Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/cors/index.ts",
+          "sha256": "f6237e0028984c8019fd3c88112a57a967277035a4b31846173921fa9e7a8771"
+        }
+      ]
+    },
+    "csp": {
+      "version": "1.1.0",
+      "installedAt": "2026-12-22T03:14:33.129Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/csp/index.ts",
+          "sha256": "09cf676fb52fc07d0fd91cf6550853aac45381acebb00119f89a8f1f2b418968"
+        }
+      ]
+    },
+    "etag": {
+      "version": "1.1.0",
+      "installedAt": "2026-12-23T01:48:22.076Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/etag/index.ts",
+          "sha256": "341b0220da83471fccc0007e44b47c2ba3152186df6dd64d0d0dff256399e0d8"
+        }
+      ]
+    },
+    "health": {
+      "version": "1.1.0",
+      "installedAt": "2026-12-22T03:14:33.128Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/health/index.ts",
+          "sha256": "60b4e8e2ae71eb6dde06d3caba951a3f651fb53f55e42345f5df7b0eaa64f7dd"
+        }
+      ]
+    },
+    "log": {
+      "version": "1.0.0",
+      "installedAt": "2026-12-22T01:39:55.117Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/log/ai.ts",
+          "sha256": "04b474cccf4080c56930941d1daaa2d0da837fbf386585be541636119fc5759f"
+        },
+        {
+          "path": "src/hyper/log/builder.ts",
+          "sha256": "2ca1a62ef1e244b7370721aa386ec97b81fe478df19083d5b2af6327e6acdd7c"
+        },
+        {
+          "path": "src/hyper/log/bun-sql.ts",
+          "sha256": "841a8fd9e7f9f5ce5aa30bec7fd5835fdbbe60264c4722d64e28aa0b093f4941"
+        },
+        {
+          "path": "src/hyper/log/drains.ts",
+          "sha256": "d5455d3c7223b927eeb6e1514493297df31801c710a3d75cf75c8ccecf3180aa"
+        },
+        {
+          "path": "src/hyper/log/drizzle.ts",
+          "sha256": "7037e8e162121b0b771219cfb101268402eb5051b8ca5e7939a101fbf42d7a05"
+        },
+        {
+          "path": "src/hyper/log/index.ts",
+          "sha256": "89a89ee726231db8fc3861eae468ddecd1907c0a055083a00c2de3e9a17e94e2"
+        },
+        {
+          "path": "src/hyper/log/plugin.ts",
+          "sha256": "b85e6ed71f7ed20c8d7394661f3c6ad42bbf7ea2870781851e5cc103ddede525"
+        },
+        {
+          "path": "src/hyper/log/prisma.ts",
+          "sha256": "22a9dab6a060b8968f2f7ee7edc021c82613cd7c20325800a9ff0f4e1bb7c9bd"
+        },
+        {
+          "path": "src/hyper/log/redact.ts",
+          "sha256": "a5e46bacd7acc3b96e8077f32b09b12ae71ee9f8e54a637192ee6213178c227c"
+        },
+        {
+          "path": "src/hyper/log/types.ts",
+          "sha256": "cb98e6dc97de8718009d7194eaa776511639d793a096cc3181d7eacb83ec631f"
+        },
+        {
+          "path": "src/hyper/log/wrap-queries.ts",
+          "sha256": "15a155d7236065a4fe8bc64fd64588dd359e8b0ae61d021fbe8a9b954be75793"
+        }
+      ]
+    },
+    "mcp": {
+      "version": "1.0.0",
+      "installedAt": "2026-12-22T01:39:55.112Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/mcp/audit.ts",
+          "sha256": "6b13a9c2e22e10693248b643646a14f6d7500417e3ce5d797185ac645f1598b7"
+        },
+        {
+          "path": "src/hyper/mcp/index.ts",
+          "sha256": "bc42fd762746bdcdc786fc6ae02f2114c13185bed6e9951868443c6ead98a421"
+        },
+        {
+          "path": "src/hyper/mcp/server.ts",
+          "sha256": "0d8b22d4b3990aa78c63507c48316f77b1047402f7aa6906d6014e132e57d3f6"
+        }
+      ]
+    },
+    "timing": {
+      "version": "1.2.0",
+      "installedAt": "2026-12-23T01:48:16.687Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/timing/index.ts",
+          "sha256": "69a5fba903f78eb4c5599a09e72ea5d19401637fc2ef2abc3ffce487e8b91f54"
+        }
+      ]
+    }
+  }
+}

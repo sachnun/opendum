@@ -5,6 +5,7 @@ import { pendingCount, settleTasks, trackPending, trackWork } from "@opendum/api
 
 describe("pending task tracker", () => {
   it("tracks work until it settles", async () => {
+    await settleTasks(5_000);
     const gate = Effect.runPromise(Effect.sleep("50 millis"));
     const before = pendingCount();
     trackPending(gate);

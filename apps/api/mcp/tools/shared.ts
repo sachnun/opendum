@@ -1,8 +1,9 @@
+import { createError } from "@hyper/core";
 import type { Effect } from "effect";
-import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { ModelIdentity } from "@opendum/api/handlers/model-listing";
 import type { McpContext } from "@opendum/api/mcp/types";
+import { raise } from "@opendum/platform/raise";
 import { runOutcome } from "@opendum/api/mcp/run";
 
 export type ToolEnv = {
@@ -11,58 +12,47 @@ export type ToolEnv = {
   authHeader: string;
 };
 
-export const JSON_VALUE = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-  z.array(z.unknown()),
-  z.record(z.string(), z.unknown()),
-]);
+const EMPTY_IDENTITY: ModelIdentity = {
+  userId: "",
+  accessMode: "all",
+  accessList: [],
+  roamingEnabled: false,
+};
 
-export const DATA_OUTPUT = z.object({ data: JSON_VALUE });
+export function envFromCtx(context: McpContext, ctx: unknown): ToolEnv {
+  const source = (ctx ?? {}) as { mcpIdentity?: ModelIdentity; mcpAuthHeader?: string };
+  return {
+    context,
+    identity: source.mcpIdentity ?? EMPTY_IDENTITY,
+    authHeader: source.mcpAuthHeader ?? "",
+  };
+}
+
+
+
 
 export const JSON_RECORD = z.record(z.string(), z.unknown());
-
-export const READ_ONLY = { readOnlyHint: true };
-
-export const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
-
-export const DESTRUCTIVE = {
-  readOnlyHint: false,
-  destructiveHint: true,
-  idempotentHint: false,
-  openWorldHint: true,
-};
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function textError(text: string): CallToolResult {
-  return { content: [{ type: "text", text }], isError: true };
-}
-
-export function jsonResult(value: unknown): CallToolResult {
-  return {
-    content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
-    structuredContent: { data: value === undefined ? null : value },
-  };
-}
-
-export function needsUser(env: ToolEnv): { userId: string } | { error: CallToolResult } {
+export function needsUser(env: ToolEnv): { userId: string } {
   if (!env.identity.userId) {
-    return { error: textError("No authenticated user for this MCP connection. Use a valid opendum API key.") };
+    raise(
+      createError({
+        status: 401,
+        message: "No authenticated user for this MCP connection. Use a valid opendum API key.",
+      })
+    );
   }
   return { userId: env.identity.userId };
 }
 
-export async function call<A>(
-  action: string,
-  effect: Effect.Effect<A, unknown>
-): Promise<{ value: A } | { error: CallToolResult }> {
+export async function call<A>(action: string, effect: Effect.Effect<A, unknown>): Promise<A> {
   const outcome = await runOutcome(effect, action);
-  return outcome.ok ? { value: outcome.value } : { error: textError(outcome.message) };
+  if (!outcome.ok) raise(createError({ status: 500, message: outcome.message }));
+  return outcome.value;
 }
 
 export function describeToolUse(use: string, risk: string, note?: string): string {

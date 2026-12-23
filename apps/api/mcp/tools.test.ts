@@ -1,10 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { Client } from "@modelcontextprotocol/client";
-import { InMemoryTransport, type AuthInfo, type McpServer } from "@modelcontextprotocol/server";
-import { MCP_SCOPE } from "@opendum/api/web/lib/oauth";
-import { createMcpServer } from "@opendum/api/mcp/server";
-import type { McpContext, McpWebServices } from "@opendum/api/mcp/types";
+import { createMcpServer, runWithMcpAuth } from "@opendum/api/mcp/server";
+import type { McpContext, McpRequestAuth, McpWebServices } from "@opendum/api/mcp/types";
 import { emptyAvailability, emptyResult, type AuthResult } from "@opendum/auth/types";
 
 const MODEL_ENTRIES = [
@@ -157,32 +154,77 @@ function serviceCapturing(response: Response): { service: Record<string, unknown
   return { service, calls };
 }
 
-function authInfoWith(extra: Record<string, unknown>): AuthInfo {
+function authInfoWith(extra: Record<string, unknown>): McpRequestAuth {
+  const mode = extra.modelAccessMode;
   return {
-    token: "opendum-key",
-    clientId: "key-1",
-    scopes: [MCP_SCOPE],
-    expiresAt: Math.floor(Date.now() / 1000) + 3600,
-    extra,
+    identity: {
+      userId: typeof extra.userId === "string" ? extra.userId : "",
+      accessMode: mode === "whitelist" || mode === "blacklist" ? mode : "all",
+      accessList: Array.isArray(extra.modelAccessList) ? extra.modelAccessList.map(String) : [],
+      roamingEnabled: extra.roamingEnabled === true,
+    },
+    authHeader: "Bearer opendum-key",
   };
 }
 
-const ANONYMOUS: AuthInfo = {
-  token: "",
-  clientId: "anonymous",
-  scopes: [],
-  expiresAt: Math.floor(Date.now() / 1000) + 3600,
+const ANONYMOUS: McpRequestAuth = {
+  identity: {
+    userId: "",
+    accessMode: "all",
+    accessList: [],
+    roamingEnabled: false,
+  },
+  authHeader: "",
 };
 
-const OPENED: Array<{ client: Client; server: McpServer }> = [];
+type TestClient = {
+  callTool: (params: { name: string; arguments?: Record<string, unknown> }) => Promise<unknown>;
+  listTools: () => Promise<Array<{ name: string; inputSchema?: Record<string, unknown> }>>;
+  close: () => Promise<void>;
+};
 
-async function connect(context: McpContext, authInfo?: AuthInfo): Promise<Client> {
-  const server = createMcpServer(context, authInfo);
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: "test-harness", version: "0.0.0" });
-  await server.connect(serverTransport);
-  await client.connect(clientTransport);
-  OPENED.push({ client, server });
+const OPENED: TestClient[] = [];
+
+async function connect(context: McpContext, auth: McpRequestAuth = ANONYMOUS): Promise<TestClient> {
+  const server = createMcpServer(context);
+  const client: TestClient = {
+    callTool: async ({ name, arguments: args }) => {
+      const request = new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: { body: args ?? {} } },
+        }),
+      });
+      const response = await runWithMcpAuth(auth, () => server.handle(request));
+      const payload = (await response.json()) as {
+        result?: unknown;
+        error?: { message?: string; data?: { error?: { message?: string } } };
+      };
+      if (payload.error) {
+        const message = payload.error.data?.error?.message ?? payload.error.message ?? "tool failed";
+        return { content: [{ type: "text", text: message }], isError: true };
+      }
+      return payload.result;
+    },
+    listTools: async () => {
+      const request = new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      const response = await runWithMcpAuth(auth, () => server.handle(request));
+      const payload = (await response.json()) as {
+        result?: { tools?: Array<{ name: string; inputSchema?: Record<string, unknown> }> };
+      };
+      return payload.result?.tools ?? [];
+    },
+    close: async () => {},
+  };
+  OPENED.push(client);
   return client;
 }
 
@@ -192,7 +234,9 @@ function structuredOf(result: unknown): Record<string, unknown> | undefined {
 }
 
 function dataOf(result: unknown): unknown {
-  return structuredOf(result)?.data;
+  const structured = structuredOf(result);
+  if (structured !== undefined) return structured;
+  return JSON.parse(textOf(result)) as unknown;
 }
 
 function textOf(result: unknown): string {
@@ -202,9 +246,8 @@ function textOf(result: unknown): string {
 
 afterEach(async () => {
   while (OPENED.length > 0) {
-    const pair = OPENED.pop();
-    await pair?.client.close();
-    await pair?.server.close();
+    const client = OPENED.pop();
+    await client?.close();
   }
 });
 
@@ -213,6 +256,27 @@ test("gateway_health_read answers ok", async () => {
   const result = await client.callTool({ name: "gateway_health_read", arguments: {} });
   expect(result.isError).toBeFalsy();
   expect(structuredOf(result)).toEqual({ ok: true });
+});
+
+test("tools/list exposes nested body schemas from tool definitions", async () => {
+  const client = await connect(contextWith(), authInfoWith({ userId: "user-1" }));
+  const tools = await client.listTools();
+  const chat = tools.find((tool) => tool.name === "chat_create");
+  expect(chat?.inputSchema).toMatchObject({
+    type: "object",
+    properties: {
+      body: {
+        type: "object",
+        properties: {
+          model: { type: "string" },
+          messages: { type: "array" },
+        },
+      },
+    },
+    required: ["body"],
+  });
+  const health = tools.find((tool) => tool.name === "gateway_health_read");
+  expect(health?.inputSchema).toMatchObject({ type: "object", properties: {} });
 });
 
 test("models_list returns the visible catalog for the authenticated identity", async () => {
@@ -288,7 +352,6 @@ test("chat_create sends a non-stream OpenAI payload and returns the assistant me
   });
 
   expect(result.isError).toBeFalsy();
-  expect(textOf(result)).toBe("Hello there");
   expect(structuredOf(result)).toEqual({
     id: "chatcmpl-1",
     model: "openai/gpt-5.5",
@@ -339,7 +402,10 @@ test("chat_create surfaces tool calls requested by the model", async () => {
   });
 
   expect(result.isError).toBeFalsy();
-  expect(textOf(result)).toContain("Tool call requested: lookup");
+  const structured = structuredOf(result) as {
+    message?: { tool_calls?: Array<{ function?: { name?: string } }> };
+  };
+  expect(structured.message?.tool_calls?.[0]?.function?.name).toBe("lookup");
   expect(calls[0].payload.tools).toEqual([{ type: "function", function: { name: "lookup", parameters: {} } }]);
 });
 

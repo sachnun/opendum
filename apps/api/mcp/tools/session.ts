@@ -1,64 +1,37 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { Hyper } from "@hyper/core";
 import { z } from "zod";
-import { DATA_OUTPUT, READ_ONLY, WRITE, call, jsonResult, needsUser, type ToolEnv } from "@opendum/api/mcp/tools/shared";
+import {call, needsUser, envFromCtx} from "@opendum/api/mcp/tools/shared";
+import type { McpContext } from "@opendum/api/mcp/types";
 
-export function registerSessionTools(server: McpServer, env: ToolEnv): void {
-  server.registerTool(
-    "session_read",
-    {
-      title: "Session",
-      description:
-        "Read the session context: user id, points balance, and sharing setting for the key owner.\n\nUse when: orient in the MCP session; find who the key belongs to.\nRisk: read.",
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
-    },
-    async () => {
+export function registerSessionTools(app: Hyper, context: McpContext): void {
+  app.post("/tools/session_read", { meta: { name: "session_read", mcp: { description: "Read the session context: user id, points balance, and sharing setting for the key owner.\n\nUse when: orient in the MCP session; find who the key belongs to.\nRisk: read." } } }, async (input) => {
+const env = envFromCtx(context, input.ctx);
+
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
-      const pointsResult = await call("read balance", env.context.web.points.pointStatus(guard.userId));
-      if ("error" in pointsResult) return pointsResult.error;
-      const sharingResult = await call("read sharing", env.context.web.sharing.sharingEnabled(guard.userId));
-      if ("error" in sharingResult) return sharingResult.error;
-      return jsonResult({
+      const points = await call("read balance", env.context.web.points.pointStatus(guard.userId));
+      const sharing = await call("read sharing", env.context.web.sharing.sharingEnabled(guard.userId));
+      return {
         userId: guard.userId,
-        points: pointsResult.value,
-        sharing: { enabled: sharingResult.value },
-      });
-    }
-  );
+        points,
+        sharing: { enabled: sharing },
+      };
+    
+});
 
-  server.registerTool(
-    "sharing_read",
-    {
-      title: "Sharing status",
-      description:
-        "Read whether account sharing is enabled for the key owner. Sharing lets other users spend against your accounts' quota.\n\nUse when: check the sharing state before toggling it.\nRisk: read.",
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
-    },
-    async () => {
-      const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
-      const result = await call("read sharing", env.context.web.sharing.sharingEnabled(guard.userId));
-      return "value" in result ? jsonResult(result.value) : result.error;
-    }
-  );
+  app.post("/tools/sharing_read", { meta: { name: "sharing_read", mcp: { description: "Read whether account sharing is enabled for the key owner. Sharing lets other users spend against your accounts' quota.\n\nUse when: check the sharing state before toggling it.\nRisk: read." } } }, async (input) => {
+const env = envFromCtx(context, input.ctx);
 
-  server.registerTool(
-    "sharing_update",
-    {
-      title: "Update sharing",
-      description:
-        "Enable or disable account sharing for the key owner. Sharing affects how other users' requests can use your accounts.\n\nUse when: open or close your accounts to shared traffic.\nRisk: write.",
-      inputSchema: z.object({ enabled: z.boolean() }),
-      outputSchema: DATA_OUTPUT,
-      annotations: WRITE,
-    },
-    async (args) => {
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
-      const result = await call("update sharing", env.context.web.sharing.setSharing(guard.userId, args.enabled));
-      return "value" in result ? jsonResult(result.value) : result.error;
-    }
-  );
+      return call("read sharing", env.context.web.sharing.sharingEnabled(guard.userId));
+    
+});
+
+  app.post("/tools/sharing_update", { body: z.object({ enabled: z.boolean() }), meta: { name: "sharing_update", mcp: { description: "Enable or disable account sharing for the key owner. Sharing affects how other users' requests can use your accounts.\n\nUse when: open or close your accounts to shared traffic.\nRisk: write." } } }, async (input) => {
+const env = envFromCtx(context, input.ctx);
+const args = input.body;
+
+      const guard = needsUser(env);
+      return call("update sharing", env.context.web.sharing.setSharing(guard.userId, args.enabled));
+    
+});
 }

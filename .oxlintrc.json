@@ -347,7 +347,8 @@
     "**/.output/**",
     "**/.edgeone/**",
     "**/dist/**",
-    "**/coverage/**"
+    "**/coverage/**",
+    "**/src/hyper/**"
   ],
   "overrides": [
     {

@@ -9,16 +9,21 @@
       "node",
       "bun"
     ],
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@hyper/*": [
+        "./src/hyper/*",
+        "./src/hyper/*/index.ts"
+      ]
+    }
   },
   "include": [
+    "src/**/*",
     "proxy/**/*",
     "handlers/**/*",
-    "plugins/**/*",
-    "routes/**/*",
     "test/**/*",
     "web/**/*",
-    "*.ts",
-    "nitro.config.ts"
+    "*.ts"
   ]
 }

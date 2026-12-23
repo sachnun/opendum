@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.5-alpine AS build
+FROM oven/bun:1.5.0-alpine AS build
 
 WORKDIR /app
 
@@ -16,11 +16,11 @@ RUN bun install --frozen-lockfile --filter @opendum/api
 COPY . .
 RUN bun run --filter @opendum/api build
 
-FROM oven/bun:1.4.5-alpine
+FROM oven/bun:1.5.0-alpine
 
 WORKDIR /app
 
-COPY --from=build /app/apps/api/.output ./.output
+COPY --from=build /app/apps/api/dist ./dist
 COPY --from=build /app/packages/models/data ./packages/models/data
 COPY --from=build /app/packages/models/generated ./packages/models/generated
 
@@ -29,4 +29,4 @@ ENV PORT=8000
 
 EXPOSE 8000
 
-CMD ["bun", "--smol", ".output/server/index.mjs"]
+CMD ["bun", "--smol", "dist/app.js"]

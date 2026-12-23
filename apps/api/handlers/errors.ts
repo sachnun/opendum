@@ -37,6 +37,10 @@ export function internalResponse(format: ErrorFormat, message = "Internal server
   return jsonResponse(errorEnvelope(format, message, "api_error"), 500);
 }
 
+export function invalidBodyResponse(format: ErrorFormat): Response {
+  return jsonResponse(errorEnvelope(format, "Invalid JSON in request body", "invalid_request_error"), 400);
+}
+
 export function unknownEndpoint(): Response {
   return jsonResponse(errorEnvelope("openai", "Unknown API endpoint.", "invalid_request_error"), 404);
 }

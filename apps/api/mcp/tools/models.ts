@@ -1,103 +1,58 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { Hyper } from "@hyper/core";
 import { z } from "zod";
-import { DATA_OUTPUT, READ_ONLY, WRITE, call, jsonResult, needsUser, type ToolEnv } from "@opendum/api/mcp/tools/shared";
+import {call, needsUser, envFromCtx} from "@opendum/api/mcp/tools/shared";
+import type { McpContext } from "@opendum/api/mcp/types";
 
-export function registerModelTools(server: McpServer, env: ToolEnv): void {
-  server.registerTool(
-    "models_catalog_read",
-    {
-      title: "Model catalog",
-      description:
-        "Read the full model catalog ids known to opendum, regardless of key access.\n\nUse when: browse every model id; find ids that models_list hides behind key policy.\nRisk: read.",
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
-    },
-    async () => jsonResult(env.context.web.models.knownModels())
-  );
+export function registerModelTools(app: Hyper, context: McpContext): void {
+  app.post("/tools/models_catalog_read", { meta: { name: "models_catalog_read", mcp: { description: "Read the full model catalog ids known to opendum, regardless of key access.\n\nUse when: browse every model id; find ids that models_list hides behind key policy.\nRisk: read." } } }, async (input) => {
+const env = envFromCtx(context, input.ctx);
+return env.context.web.models.knownModels();
+});
 
-  server.registerTool(
-    "models_search",
-    {
-      title: "Search models",
-      description:
-        "Search the models available to the connected user, with provider and enabled state per model.\n\nUse when: dashboard-style model discovery; check which models are enabled for the user.\nRisk: read.",
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
-    },
-    async () => {
+  app.post("/tools/models_search", { meta: { name: "models_search", mcp: { description: "Search the models available to the connected user, with provider and enabled state per model.\n\nUse when: dashboard-style model discovery; check which models are enabled for the user.\nRisk: read." } } }, async (input) => {
+const env = envFromCtx(context, input.ctx);
+
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("search models", env.context.web.models.searchModels(guard.userId));
-      return "value" in result ? jsonResult(result.value) : result.error;
-    }
-  );
+      return result;
+    
+});
 
-  server.registerTool(
-    "models_families_list",
-    {
-      title: "Model families",
-      description:
-        "List model families with their model counts from the opendum catalog.\n\nUse when: group models by family for exploration.\nRisk: read.",
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
-    },
-    async () => jsonResult(env.context.web.models.familyCounts())
-  );
+  app.post("/tools/models_families_list", { meta: { name: "models_families_list", mcp: { description: "List model families with their model counts from the opendum catalog.\n\nUse when: group models by family for exploration.\nRisk: read." } } }, async (input) => {
+const env = envFromCtx(context, input.ctx);
+return env.context.web.models.familyCounts();
+});
 
-  server.registerTool(
-    "models_stats_read",
-    {
-      title: "Model stats",
-      description:
-        "Read usage statistics for a batch of models: request and token totals, success rate, daily requests, latency.\n\nUse when: rank models by real usage; evaluate a model before selecting it.\nRisk: read.",
-      inputSchema: z.object({ models: z.array(z.string()).max(50).describe("Model ids from models_list") }),
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
-    },
-    async (args) => {
+  app.post("/tools/models_stats_read", { body: z.object({ models: z.array(z.string()).max(50).describe("Model ids from models_list") }), meta: { name: "models_stats_read", mcp: { description: "Read usage statistics for a batch of models: request and token totals, success rate, daily requests, latency.\n\nUse when: rank models by real usage; evaluate a model before selecting it.\nRisk: read." } } }, async (input) => {
+const env = envFromCtx(context, input.ctx);
+const args = input.body;
+
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("read model stats", env.context.web.models.getModelStats(guard.userId, args));
-      return "value" in result ? jsonResult(result.value) : result.error;
-    }
-  );
+      return result;
+    
+});
 
-  server.registerTool(
-    "models_detailed_list",
-    {
-      title: "Detailed model list",
-      description:
-        "List the dashboard model catalog with enabled state, providers, per-model info, and optionally usage stats.\n\nUse when: full catalog audit; verify which models are enabled but unavailable.\nRisk: read.",
-      inputSchema: z.object({ includeStats: z.boolean().optional().describe("Attach usage stats per model") }),
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
-    },
-    async (args) => {
+  app.post("/tools/models_detailed_list", { body: z.object({ includeStats: z.boolean().optional().describe("Attach usage stats per model") }), meta: { name: "models_detailed_list", mcp: { description: "List the dashboard model catalog with enabled state, providers, per-model info, and optionally usage stats.\n\nUse when: full catalog audit; verify which models are enabled but unavailable.\nRisk: read." } } }, async (input) => {
+const env = envFromCtx(context, input.ctx);
+const args = input.body;
+
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("list detailed models", env.context.web.models.listModels(guard.userId, args));
-      return "value" in result ? jsonResult(result.value) : result.error;
-    }
-  );
+      return result;
+    
+});
 
-  server.registerTool(
-    "models_enabled_update",
-    {
-      title: "Enable or disable model",
-      description:
-        "Enable or disable one model for the connected user. Disabled models vanish from models_list and chat_create.\n\nUse when: restrict the user's model set; re-enable a model.\nRisk: write.",
-      inputSchema: z.object({
+  app.post("/tools/models_enabled_update", { body: z.object({
         modelId: z.string().min(1).describe("Model id from models_list"),
         enabled: z.boolean(),
-      }),
-      outputSchema: DATA_OUTPUT,
-      annotations: WRITE,
-    },
-    async (args) => {
+      }), meta: { name: "models_enabled_update", mcp: { description: "Enable or disable one model for the connected user. Disabled models vanish from models_list and chat_create.\n\nUse when: restrict the user's model set; re-enable a model.\nRisk: write." } } }, async (input) => {
+const env = envFromCtx(context, input.ctx);
+const args = input.body;
+
       const guard = needsUser(env);
-      if ("error" in guard) return guard.error;
       const result = await call("update model status", env.context.web.models.enableModel(guard.userId, args));
-      return "value" in result ? jsonResult(result.value) : result.error;
-    }
-  );
+      return result;
+    
+});
 }

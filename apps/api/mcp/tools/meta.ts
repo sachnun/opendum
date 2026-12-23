@@ -1,6 +1,7 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { Hyper } from "@hyper/core";
 import { z } from "zod";
-import { DATA_OUTPUT, READ_ONLY, jsonResult, type ToolEnv } from "@opendum/api/mcp/tools/shared";
+import { envFromCtx } from "@opendum/api/mcp/tools/shared";
+import type { McpContext } from "@opendum/api/mcp/types";
 
 type FindEntry = { name: string; summary: string; keywords: string };
 
@@ -83,39 +84,23 @@ function findEntries(query: string): Array<{ name: string; summary: string; scor
   return scored;
 }
 
-export function registerMetaTools(server: McpServer, env: ToolEnv): void {
-  server.registerTool(
-    "find_operations",
-    {
-      title: "Find tools",
-      description:
-        "Find the opendum MCP tools relevant to a task described in plain language, ranked by keyword relevance.\n\nUse when: unsure which tool to call for a goal like 'check my balance' or 'pause my key'.\nRisk: read.",
-      inputSchema: z.object({
+export function registerMetaTools(app: Hyper, context: McpContext): void {
+  app.post("/tools/find_operations", { body: z.object({
         query: z.string().min(1).max(500),
         limit: z.number().int().min(1).max(50).optional().default(10),
-      }),
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
-    },
-    async (args) => jsonResult({ tools: findEntries(args.query.toLowerCase()).slice(0, args.limit ?? 10) })
-  );
+      }), meta: { name: "find_operations", mcp: { description: "Find the opendum MCP tools relevant to a task described in plain language, ranked by keyword relevance.\n\nUse when: unsure which tool to call for a goal like 'check my balance' or 'pause my key'.\nRisk: read." } } }, async (input) => {
+const args = input.body;
+return ({ tools: findEntries(args.query.toLowerCase()).slice(0, args.limit ?? 10) });
+});
 
-  server.registerTool(
-    "context_read",
-    {
-      title: "Server context",
-      description:
-        "Read MCP server context: server identity, tool inventory, and the authenticated user scope.\n\nUse when: orient before exploring; confirm which tools exist.\nRisk: read.",
-      outputSchema: DATA_OUTPUT,
-      annotations: READ_ONLY,
-    },
-    async () =>
-      jsonResult({
-        server: "opendum-mcp",
-        version: "0.2.0",
-        userId: env.identity.userId || null,
-        toolCount: FIND_INDEX.length,
-        tools: FIND_INDEX.map((entry) => entry.name),
-      })
-  );
+  app.post("/tools/context_read", { meta: { name: "context_read", mcp: { description: "Read MCP server context: server identity, tool inventory, and the authenticated user scope.\n\nUse when: orient before exploring; confirm which tools exist.\nRisk: read." } } }, async (input) => {
+const env = envFromCtx(context, input.ctx);
+return ({
+      server: "opendum-mcp",
+      version: "0.2.0",
+      userId: env.identity.userId || null,
+      toolCount: FIND_INDEX.length,
+      tools: FIND_INDEX.map((entry) => entry.name),
+    });
+});
 }
