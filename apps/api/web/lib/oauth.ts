@@ -25,7 +25,3 @@ export function oauthIssuer(baseURL?: string): string {
 export function mcpResourceUrl(issuer: string): string {
   return `${issuer}${MCP_RESOURCE_PATH}`;
 }
-
-export function webOrigin(): string {
-  return publicOrigin(process.env.WEB, "WEB");
-}

@@ -12,7 +12,6 @@ import { oauthClient } from "@opendum/database/schema/oauth";
 
 const ISSUER = "http://localhost:4001";
 const API = `${ISSUER}/api/auth`;
-const WEB = "http://localhost:3000";
 const CLIENT_ID = "https://opencode.ai/oauth/opencode/client.json";
 const REDIRECT_URI = "http://127.0.0.1:36689/callback";
 const RESOURCE = `${ISSUER}/mcp`;
@@ -35,7 +34,6 @@ await mock.module("@opendum/api/web/services/points", () => ({
 process.env.NODE_ENV = "development";
 process.env.BETTER_AUTH_SECRET ??= "cimd-refresh-secret-0123456789abcdef";
 process.env.BETTER_AUTH_URL = API;
-process.env.WEB = WEB;
 process.env.MAINTAINERS ??= "[]";
 process.env.GOOGLE_CLIENT_ID ??= "google-test-id";
 process.env.GOOGLE_CLIENT_SECRET ??= "google-test-secret";

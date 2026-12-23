@@ -18,13 +18,11 @@ import { oauthClient } from "@opendum/database/schema/oauth";
 const ISSUER = "http://localhost:4001";
 const API = "http://localhost:4001/api/auth";
 const RESOURCE = "http://localhost:4001/mcp";
-const WEB = "http://localhost:3000";
 const SCOPE = "openid profile offline_access opendum:mcp";
 
 process.env.NODE_ENV = "development";
 process.env.BETTER_AUTH_SECRET ??= "oauth-integration-secret-0123456789abcdef";
 process.env.BETTER_AUTH_URL = API;
-process.env.WEB = WEB;
 process.env.MAINTAINERS ??= "[]";
 process.env.GOOGLE_CLIENT_ID ??= "google-test-id";
 process.env.GOOGLE_CLIENT_SECRET ??= "google-test-secret";

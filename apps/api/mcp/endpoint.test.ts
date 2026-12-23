@@ -5,7 +5,6 @@ import { mcpEndpoint } from "@opendum/api/mcp/endpoint";
 import type { McpContext } from "@opendum/api/mcp/types";
 
 process.env.BETTER_AUTH_URL ??= "http://localhost:4001/api/auth";
-process.env.WEB ??= "http://localhost:3000";
 
 const VALID_RESULT: AuthResult = {
   valid: true,

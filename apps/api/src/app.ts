@@ -7,7 +7,7 @@ import { etag } from "@hyper/etag";
 import { health } from "@hyper/health";
 import { hyperLog } from "@hyper/log";
 import { timingPlugin } from "@hyper/timing";
-import { Effect, Result } from "effect";
+import { Effect } from "effect";
 import { MAX_REQUEST_BODY_BYTES } from "@opendum/api/config";
 import { proxyContext } from "@opendum/api/context";
 import { handleInference } from "@opendum/api/handlers/inference";
@@ -112,19 +112,7 @@ const chat = new Chat();
 const responses = new Responses();
 const messages = new Messages();
 
-function configuredWebOrigin(): string[] {
-  const source = process.env.WEB?.trim();
-  if (!source) return [];
-  const parsed = Result.try({ try: () => new URL(source), catch: () => null });
-  return Result.isFailure(parsed) ? [] : [parsed.success.origin];
-}
-
-const ALLOWED_ORIGINS = new Set([
-  "https://opendum.com",
-  "http://localhost:3000",
-  "http://127.0.0.1:3000",
-  ...configuredWebOrigin(),
-]);
+const ALLOWED_ORIGINS = new Set(["https://opendum.com", "http://localhost:3000", "http://127.0.0.1:3000"]);
 
 const app = new Hyper({
   name: "opendum-api",
