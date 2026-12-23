@@ -1,7 +1,8 @@
 {
   "providers": [
     "opencode",
-    "freepi"
+    "freepi",
+    "deepai"
   ],
   "providerConfig": {
     "freepi": {
