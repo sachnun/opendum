@@ -96,7 +96,8 @@ describe("CIMD client refresh", () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as { redirect: boolean; url: string };
     expect(body.redirect).toBe(true);
-    expect(new URL(body.url).pathname).toBe("/oauth-bridge");
+    expect(new URL(body.url).origin).toBe(ISSUER);
+    expect(new URL(body.url).pathname).toBe("/api/auth/mcp-login");
 
     const [stored] = await testDb
       .select()

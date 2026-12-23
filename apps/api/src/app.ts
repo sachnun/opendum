@@ -14,6 +14,8 @@ import { handleInference } from "@opendum/api/handlers/inference";
 import { handleModels } from "@opendum/api/handlers/models";
 import { internalResponse, notFound, unknownEndpoint } from "@opendum/api/handlers/errors";
 import { Chat, Messages, Responses, type Adapter } from "@opendum/api/proxy/endpoints";
+import mcpConsent from "@opendum/api/src/routes/auth-mcp-consent";
+import mcpLogin from "@opendum/api/src/routes/auth-mcp-login";
 import startAuth from "@opendum/api/src/routes/auth-start";
 import handoffAuth from "@opendum/api/src/routes/auth-handoff";
 import { serveAuth } from "@opendum/api/src/routes/auth-handler";
@@ -156,7 +158,9 @@ const app = new Hyper({
   .post("/v1/responses", ({ req, body }) => serveInference(req, body, responses))
   .post("/v1/messages", ({ req, body }) => serveInference(req, body, messages))
   .get("/api/auth/start", requestRoute(startAuth))
-  .get("/api/auth/handoff", requestRoute(handoffAuth));
+  .get("/api/auth/handoff", requestRoute(handoffAuth))
+  .get("/api/auth/mcp-login", requestRoute(mcpLogin))
+  .get("/api/auth/mcp-consent", requestRoute(mcpConsent));
 
 registerRaw(app, "/api/auth", requestRoute(serveAuth));
 registerRaw(app, "/api/auth/*", requestRoute(serveAuth));

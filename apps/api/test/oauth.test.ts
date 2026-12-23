@@ -8,6 +8,8 @@ import { decodeJwt } from "jose";
 import type { AuthResult } from "@opendum/auth/types";
 import { setIdentitySource, verifyOpendumToken } from "@opendum/api/mcp/auth";
 import type { McpContext } from "@opendum/api/mcp/types";
+import mcpConsent from "@opendum/api/src/routes/auth-mcp-consent";
+import mcpLogin from "@opendum/api/src/routes/auth-mcp-login";
 import { createAuth } from "@opendum/api/web/auth";
 import { IdentityService } from "@opendum/api/web/identity";
 import { fullSchema, type Database } from "@opendum/database/client";
@@ -93,20 +95,41 @@ describe("oauth integration", () => {
     expect(scopes).toContain("offline_access");
   });
 
-  it("redirects unauthenticated authorization requests to the bridge page", async () => {
+  it("redirects unauthenticated authorization requests to the api login route", async () => {
     const challenge = pkce();
     const authorization = await authorize(
       baseParams("opencode", "http://127.0.0.1:19876/mcp/oauth/callback", challenge.challenge, "state-bridge")
     );
     expect(authorization.redirect).toBe(true);
     const login = new URL(authorization.url);
-    expect(login.origin).toBe(WEB);
-    expect(login.pathname).toBe("/oauth-bridge");
+    expect(login.origin).toBe(ISSUER);
+    expect(login.pathname).toBe("/api/auth/mcp-login");
     const params = login.searchParams;
     expect(params.get("client_id")).toBe("opencode");
     expect(params.get("state")).toBe("state-bridge");
     expect(params.get("sig")).toBeTruthy();
     expect(Number(params.get("exp"))).toBeGreaterThan(Date.now() / 1000);
+  });
+
+  it("starts google sign in from the mcp login route and resumes when signed in", async () => {
+    const query = "client_id=opencode&state=state-login&sig=test&exp=9999999999";
+    const unauthenticated = await mcpLogin(new Request(`${API}/mcp-login?${query}`), () => auth);
+    expect(unauthenticated.status).toBe(302);
+    const google = new URL(unauthenticated.headers.get("location") as string);
+    expect(google.origin).toBe("https://accounts.google.com");
+    expect(unauthenticated.headers.getSetCookie().length).toBeGreaterThan(0);
+
+    const { cookie } = await signUp();
+    const resumed = await mcpLogin(new Request(`${API}/mcp-login?${query}`, { headers: { cookie } }), () => auth);
+    expect(resumed.status).toBe(302);
+    const authorizeUrl = new URL(resumed.headers.get("location") as string);
+    expect(authorizeUrl.origin).toBe(ISSUER);
+    expect(authorizeUrl.pathname).toBe("/api/auth/oauth2/authorize");
+    expect(authorizeUrl.searchParams.get("state")).toBe("state-login");
+
+    const forced = await mcpLogin(new Request(`${API}/mcp-login?${query}&prompt=login`, { headers: { cookie } }), () => auth);
+    expect(forced.status).toBe(302);
+    expect(new URL(forced.headers.get("location") as string).origin).toBe("https://accounts.google.com");
   });
 
   it("issues and rotates MCP tokens for a signed-in user", async () => {
@@ -170,7 +193,7 @@ describe("oauth integration", () => {
     expect(decodeJwt(second.access_token).sub).toBe(claims.sub);
   });
 
-  it("routes consented clients through the consent page", async () => {
+  it("auto-consents clients that do not skip consent", async () => {
     await testDb.insert(oauthClient).values({
       clientId: "consent-app",
       redirectUris: ["http://127.0.0.1:3000/callback"],
@@ -190,20 +213,12 @@ describe("oauth integration", () => {
     );
     expect(first.redirect).toBe(true);
     const prompt = new URL(first.url);
-    expect(prompt.origin).toBe(WEB);
-    expect(prompt.pathname).toBe("/oauth-consent");
+    expect(prompt.origin).toBe(ISSUER);
+    expect(prompt.pathname).toBe("/api/auth/mcp-consent");
 
-    const consent = await auth.handler(
-      new Request(`${API}/oauth2/consent`, {
-        method: "POST",
-        headers: { "content-type": "application/json", accept: "application/json", origin: WEB, cookie },
-        body: JSON.stringify({ accept: true, oauth_query: prompt.search.substring(1) }),
-      })
-    );
-    expect(consent.status).toBe(200);
-    const decision = (await consent.json()) as { redirect: boolean; url: string };
-    expect(decision.redirect).toBe(true);
-    const issued = new URL(decision.url);
+    const consent = await mcpConsent(new Request(prompt, { headers: { cookie } }), () => auth);
+    expect(consent.status).toBe(302);
+    const issued = new URL(consent.headers.get("location") as string);
     expect(issued.origin).toBe("http://127.0.0.1:3000");
     expect(issued.pathname).toBe("/callback");
     expect(issued.searchParams.get("code")).toBeTruthy();

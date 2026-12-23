@@ -9,7 +9,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { eq } from "drizzle-orm";
 import { db as defaultDb, schema, user, type Database } from "@opendum/database";
 import { roleOf as maintainerRole } from "@opendum/api/web/utils/maintainers";
-import { mcpResourceUrl, oauthIssuer, OAUTH_SCOPES, webOrigin } from "@opendum/api/web/lib/oauth";
+import { mcpResourceUrl, oauthIssuer, OAUTH_SCOPES } from "@opendum/api/web/lib/oauth";
 
 export const ACCESS_TOKEN_TTL = "7d";
 export const ACCESS_TOKEN_AUDIENCE = "opendum";
@@ -110,8 +110,8 @@ export function createAuth(db: Database = defaultDb, options: CreateAuthOptions 
       }),
       mcp({
         resource: mcpResourceUrl(issuer),
-        loginPage: `${webOrigin()}/oauth-bridge`,
-        consentPage: `${webOrigin()}/oauth-consent`,
+        loginPage: `${issuer}/api/auth/mcp-login`,
+        consentPage: `${issuer}/api/auth/mcp-consent`,
         scopes: OAUTH_SCOPES,
         enforcePerClientResources: false,
       }),

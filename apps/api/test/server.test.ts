@@ -42,6 +42,13 @@ describe("routes", () => {
     expect(await response.json()).toMatchObject({ error: { message: "Unknown API endpoint." } });
   });
 
+  it("routes mcp login and consent without an authorization request to a bad request", async () => {
+    const login = await request("/api/auth/mcp-login");
+    expect(login.status).toBe(400);
+    const consent = await request("/api/auth/mcp-consent");
+    expect(consent.status).toBe(400);
+  });
+
   it("returns not found for other unmatched paths", async () => {
     const response = await request("/nope");
     expect(response.status).toBe(404);
