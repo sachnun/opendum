@@ -1,6 +1,6 @@
-import { Effect } from "effect";
-import { verifyAccessTokenRequest } from "better-auth/oauth2";
+import { Effect, Result } from "effect";
 import type { JWTPayload } from "jose";
+import { compileJwtVerifier, type PublicJwk } from "@hyper/auth-jwt";
 import { getLocalJwksSource } from "@better-auth/oauth-provider/internal";
 import { raise } from "@opendum/platform/raise";
 import type { ModelIdentity } from "@opendum/api/handlers/model-listing";
@@ -41,6 +41,8 @@ export function setIdentitySource(source: IdentitySource | null): void {
   verifierState.current = undefined;
 }
 
+type KeySet = { keys: PublicJwk[]; at: number };
+
 async function oauthVerifier(): Promise<OauthVerifier> {
   const now = Date.now();
   const cached = verifierState.current;
@@ -51,14 +53,41 @@ async function oauthVerifier(): Promise<OauthVerifier> {
   const localJwks = getLocalJwksSource(authContext as unknown as Parameters<typeof getLocalJwksSource>[0]);
   const issuer = oauthIssuer();
   const audience = mcpResourceUrl(issuer);
-  const verify = (token: string) =>
-    verifyAccessTokenRequest(
-      { authorizationHeader: `Bearer ${token}`, method: "POST", url: audience },
-      {
-        verifyOptions: { issuer, audience, requiredClaims: ["azp"] },
-        ...localJwks,
-      }
-    ).catch(() => null);
+  const keyState: { current?: KeySet } = {};
+  const compiled = new Map<string, ReturnType<typeof compileJwtVerifier>>();
+
+  const jwksKeys = async (): Promise<PublicJwk[]> => {
+    const hit = keyState.current;
+    if (hit && Date.now() - hit.at < VERIFIER_TTL_MS) return hit.keys;
+    const keySet = localJwks ? await localJwks.jwksFetch() : undefined;
+    const keys = (keySet?.keys ?? []) as PublicJwk[];
+    compiled.clear();
+    keyState.current = { keys, at: Date.now() };
+    return keys;
+  };
+
+  const verify: OauthVerifier = async (token) => {
+    const keys = await jwksKeys();
+    for (const key of keys) {
+      const outcome = Result.try({
+        try: () => {
+          const cacheKey = `${key.kid ?? ""}:${key.kty}:${key.alg ?? ""}`;
+          let verifier = compiled.get(cacheKey);
+          if (!verifier) {
+            verifier = compileJwtVerifier({ publicKey: key, issuer, audience });
+            compiled.set(cacheKey, verifier);
+          }
+          return verifier.verify(token).payload;
+        },
+        catch: (cause) => cause,
+      });
+      if (Result.isFailure(outcome)) continue;
+      const payload = outcome.success;
+      if (typeof payload.azp !== "string" || payload.azp.length === 0) continue;
+      return payload as unknown as JWTPayload;
+    }
+    return null;
+  };
 
   verifierState.current = { verifier: verify, at: now };
   return verify;

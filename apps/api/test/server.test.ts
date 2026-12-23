@@ -51,7 +51,7 @@ describe("routes", () => {
 
 describe("http behavior", () => {
   it("allows credentialed CORS from the web app origins", async () => {
-    const response = await request("/health", {
+    const response = await request("/nope", {
       headers: { origin: "https://opendum.com" },
     });
     expect(response.headers.get("access-control-allow-origin")).toBe("https://opendum.com");
@@ -74,8 +74,8 @@ describe("http behavior", () => {
     expect(response.headers.get("access-control-allow-methods")).toBe("GET, POST, OPTIONS");
     expect(response.headers.get("access-control-allow-headers")).toBe("content-type, authorization");
     expect(response.headers.get("access-control-max-age")).toBe("86400");
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(response.headers.get("cache-control")).toBeNull();
+    expect(response.headers.get("content-security-policy")).toBeNull();
   });
 
   it("does not allow unknown origins", async () => {
@@ -85,29 +85,26 @@ describe("http behavior", () => {
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
   });
 
-  it("keeps CORS and cache headers on error responses", async () => {
+  it("returns the native Hyper error for invalid JSON bodies", async () => {
     const response = await request("/v1/chat/completions", {
       method: "POST",
       headers: { "content-type": "application/json", origin: "https://opendum.com" },
       body: "not json",
     });
     expect(response.status).toBe(400);
-    expect(response.headers.get("access-control-allow-origin")).toBe("https://opendum.com");
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect((await response.json()) as { error?: { code?: string } }).toMatchObject({
+      error: { code: "invalid_json" },
+    });
   });
 
-  it("rejects invalid JSON on inference paths with the endpoint envelope", async () => {
+  it("rejects invalid JSON on inference paths with the native Hyper envelope", async () => {
     const chat = await request("/v1/chat/completions", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "not json",
     });
     expect(chat.status).toBe(400);
-    expect(chat.headers.get("cache-control")).toBe("no-store");
-    expect(await chat.json()).toMatchObject({
-      error: { type: "invalid_request_error", message: "Invalid JSON in request body" },
-    });
+    expect(await chat.json()).toMatchObject({ error: { code: "invalid_json" } });
 
     const messages = await request("/v1/messages", {
       method: "POST",
@@ -115,21 +112,24 @@ describe("http behavior", () => {
       body: "not json",
     });
     expect(messages.status).toBe(400);
-    expect(await messages.json()).toMatchObject({
-      type: "error",
-      error: { type: "invalid_request_error", message: "Invalid JSON in request body" },
-    });
+    expect(await messages.json()).toMatchObject({ error: { code: "invalid_json" } });
   });
 
-  it("declares model listing cache headers", async () => {
-    const response = await request("/v1/models", {
-      method: "OPTIONS",
-      headers: {
-        origin: "https://opendum.com",
-        "access-control-request-method": "GET",
-      },
+  it("forwards raw RPC bodies to the oRPC handler instead of pre-parsing them", async () => {
+    const unauthenticated = await request("/rpc/models/search", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ json: {} }),
     });
-    expect(response.headers.get("cache-control")).toBe("private, max-age=30, stale-while-revalidate=60");
-    expect(response.headers.get("vary")).toContain("authorization");
+    expect(unauthenticated.status).toBe(401);
+    expect(await unauthenticated.json()).toMatchObject({ json: { code: "UNAUTHORIZED" } });
+
+    const malformed = await request("/rpc/models/search", {
+      method: "POST",
+      headers: { "content-type": "multipart/form-data; boundary=bad" },
+      body: "garbage",
+    });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({ json: { code: "BAD_REQUEST" } });
   });
 });

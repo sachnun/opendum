@@ -2,6 +2,8 @@
  * Zero-allocation URL, pathname, and query-string helpers for the HTTP hot path.
  */
 
+import { isForbiddenJsonKey } from "./security.ts"
+
 export function isHttpsUrl(u: string): boolean {
   return u.length > 5 && u.charCodeAt(4) === 115 /* 's' */ && u.startsWith("https:")
 }
@@ -38,9 +40,11 @@ export function requestPathname(req: Request): string {
  * Single-pass ASCII query string parser (no intermediate query substring slice,
  * no extra indexOf scans). Automatically falls back to URLSearchParams when
  * `%` or `+` encoding is encountered.
+ *
+ * A key that's repeated becomes a list: `?tag=a&tag=b` is `{ tag: ["a", "b"] }`.
  */
-export function parseQueryFromRawUrl(rawUrl: string): Record<string, string> {
-  const out: Record<string, string> = {}
+export function parseQueryFromRawUrl(rawUrl: string): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {}
   const qStart = rawUrl.indexOf("?")
   if (qStart < 0) return out
   const len = rawUrl.length
@@ -53,9 +57,9 @@ export function parseQueryFromRawUrl(rawUrl: string): Record<string, string> {
     const c = rawUrl.charCodeAt(i)
     if (c === 38 /* & */) {
       if (eqPos >= 0) {
-        out[rawUrl.slice(keyStart, eqPos)] = rawUrl.slice(eqPos + 1, i)
+        addQueryValue(out, rawUrl.slice(keyStart, eqPos), rawUrl.slice(eqPos + 1, i))
       } else if (i > keyStart) {
-        out[rawUrl.slice(keyStart, i)] = ""
+        addQueryValue(out, rawUrl.slice(keyStart, i), "")
       }
       keyStart = i + 1
       eqPos = -1
@@ -64,9 +68,9 @@ export function parseQueryFromRawUrl(rawUrl: string): Record<string, string> {
     } else if (c === 37 /* % */ || c === 43 /* + */) {
       const hash = rawUrl.indexOf("#", qStart)
       const sp = new URLSearchParams(rawUrl.slice(qStart + 1, hash < 0 ? len : hash))
-      const decoded: Record<string, string> = {}
+      const decoded: Record<string, string | string[]> = {}
       sp.forEach((v, k) => {
-        decoded[k] = v
+        addQueryValue(decoded, k, v)
       })
       return decoded
     } else if (c === 35 /* # */) {
@@ -74,11 +78,23 @@ export function parseQueryFromRawUrl(rawUrl: string): Record<string, string> {
     }
   }
   if (eqPos >= 0) {
-    out[rawUrl.slice(keyStart, eqPos)] = rawUrl.slice(eqPos + 1, i)
+    addQueryValue(out, rawUrl.slice(keyStart, eqPos), rawUrl.slice(eqPos + 1, i))
   } else if (i > keyStart) {
-    out[rawUrl.slice(keyStart, i)] = ""
+    addQueryValue(out, rawUrl.slice(keyStart, i), "")
   }
   return out
+}
+
+function addQueryValue(out: Record<string, string | string[]>, key: string, value: string): void {
+  if ((key.length === 9 || key.length === 11) && isForbiddenJsonKey(key)) return
+  const existing = out[key]
+  // Own keys only, or `?toString=a` would find `Object.prototype.toString`.
+  if (existing === undefined || !Object.hasOwn(out, key)) {
+    out[key] = value
+    return
+  }
+  if (typeof existing === "string") out[key] = [existing, value]
+  else existing.push(value)
 }
 
 export function urlHasQueryKey(url: string, qStart: number, key: string): boolean {

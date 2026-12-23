@@ -2,6 +2,36 @@
   "schema": 1,
   "registryUrl": "https://hyperjs.ai",
   "components": {
+    "auth-jwt": {
+      "version": "1.2.1",
+      "installedAt": "2026-12-23T01:48:22.077Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/auth-jwt/index.ts",
+          "sha256": "bec0bfd5c667f46f338604b0c97f83ca28ab72640e9770cd06b7f1640e14ab10"
+        },
+        {
+          "path": "src/hyper/auth-jwt/jwks.ts",
+          "sha256": "9d1301d4a6f0bf368c8006e5cd6b0307e4f0a8f3b2eee0ebd83dd3f2a72211e2"
+        },
+        {
+          "path": "src/hyper/auth-jwt/jwt.ts",
+          "sha256": "4147ef099762b1502fa7ffa87a290ea1840d93eb2aa62308483022c9631677e8"
+        }
+      ]
+    },
+    "compress": {
+      "version": "1.1.0",
+      "installedAt": "2026-12-23T01:48:22.076Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/compress/index.ts",
+          "sha256": "982b07fed63fd13f6435881b6cca66f988555ce0f47983e8d2e738cc8e69332e"
+        }
+      ]
+    },
     "context-storage": {
       "version": "1.0.0",
       "installedAt": "2026-12-22T03:14:33.129Z",
@@ -14,21 +44,25 @@
       ]
     },
     "core": {
-      "version": "1.1.0",
-      "installedAt": "2026-12-22T03:14:33.128Z",
+      "version": "1.3.1",
+      "installedAt": "2026-12-23T01:48:22.074Z",
       "alias": "@hyper",
       "files": [
         {
+          "path": "src/hyper/core/accept.ts",
+          "sha256": "df289c469c4611841a31d9a044fa5432a1c6bc0fc16edc7f020560b1a5bf5bdd"
+        },
+        {
           "path": "src/hyper/core/adapters/bun.ts",
-          "sha256": "077312e3f16ebc8fa742c9848cb6276137eb897e9e7fa20fe4c83f9533c7d815"
+          "sha256": "0eae3cf0e51ea64df76338d9e282d78c93f906b4d3d31d1c47cd9a67fd73178b"
         },
         {
           "path": "src/hyper/core/app.ts",
-          "sha256": "a440cbe5fded564d8a816fc1a136525b53e6aacc2390143f388f124bdd61dd97"
+          "sha256": "d9e4ce279a2126546568705e80e306fb66a0f0e7f2fdf6325a1f542706e5a7d2"
         },
         {
           "path": "src/hyper/core/bun-routes.ts",
-          "sha256": "aa426a0ad929ba867603334aae7b2ec872a60196226b3cdfa980d306d65f316a"
+          "sha256": "f1f905cd4db63496560ad6728a7a550de1d9a97ce3de91867eb4442bd3e3fb43"
         },
         {
           "path": "src/hyper/core/client-ip.ts",
@@ -36,19 +70,19 @@
         },
         {
           "path": "src/hyper/core/context.ts",
-          "sha256": "3b5a11da404a2dd9a4054fd84d0a4ec665d0be8e82ecdfd4d72d58e08183ac4e"
+          "sha256": "8b381b6e77c9602c2b75a88f4b41a7d3e57f98b29d653e6f2aa6986d212aeaee"
         },
         {
           "path": "src/hyper/core/decorate.ts",
-          "sha256": "1d0469d0ee10ff1b5f18ed45d6da18e5df6d5ffe268978beea8d1fac91797cec"
+          "sha256": "f68faf8004c7dd9b78bb5f8f1cae600fec5eb959cac8fe27e45c9b55994eda73"
         },
         {
           "path": "src/hyper/core/dispatch.ts",
-          "sha256": "57f97db1669792ec237dd61fcfcdd9c4ae971832766bfc254acca1ef290f328c"
+          "sha256": "573bb66cc3a095141a3de48aafe939312ee5e3471943cbc3b57054b68b8126bc"
         },
         {
           "path": "src/hyper/core/env.ts",
-          "sha256": "926ce3133e6bb26f643892899ae34cd0803729859bdb3f6ce4b75cf9b2a35b17"
+          "sha256": "837102815683b4bc4776936441acc7d4fade18f4f01558cf465058848d51b3de"
         },
         {
           "path": "src/hyper/core/error.ts",
@@ -60,7 +94,7 @@
         },
         {
           "path": "src/hyper/core/file.ts",
-          "sha256": "d4bb32c62d9778df1651dc9ed3b9f1a3538c81ed14704302c1369ad822b3c810"
+          "sha256": "f43255b5497956ea96a00c1a1b0d08aabff066abc0d5256b6e4988fc2c5e96e0"
         },
         {
           "path": "src/hyper/core/group.ts",
@@ -72,11 +106,11 @@
         },
         {
           "path": "src/hyper/core/hyper.ts",
-          "sha256": "add9c14f10a783c320bfa20c244116b3e44aca316c30137d23da1f699d8df211"
+          "sha256": "c315f2a23a4872c07f08780e1a9ebac99c114adebf5895168a2f303f1bb9e210"
         },
         {
           "path": "src/hyper/core/index.ts",
-          "sha256": "f026b4c96738f8f5a55d50f1b47f752f89054e427c5d04f3a4e4274be35cb750"
+          "sha256": "423866311c04116792cbe903f80b3e9a2cb10a557065ea61bfe9850df22f7b3d"
         },
         {
           "path": "src/hyper/core/infer.ts",
@@ -84,15 +118,15 @@
         },
         {
           "path": "src/hyper/core/middleware.ts",
-          "sha256": "34675f0c5d14483e7ecf98a19b92db3865c660ad8ac1a580467494f7cca68055"
+          "sha256": "2c46c082eaf530378e208742ff8e501b34be3bd33bb84456e343be4b7e0b7c7a"
         },
         {
           "path": "src/hyper/core/projection.ts",
-          "sha256": "e5e2636d1be0516030a9d4c8939aba5181a212635fbf74ebff8c306d3b561b96"
+          "sha256": "dce110143e030c8b514fc86a1d48e33aa5c50854470dd436f19d485c7a36bd49"
         },
         {
           "path": "src/hyper/core/request.ts",
-          "sha256": "626b929a30e9f1ee4921a6b0b404a288f6a2d5bb367688cd3cf508d383f92eed"
+          "sha256": "d0e728a0d520ff8570169cebe10a77287fea1c61f3f3433ffdd4a68427984f22"
         },
         {
           "path": "src/hyper/core/resource.ts",
@@ -100,35 +134,39 @@
         },
         {
           "path": "src/hyper/core/response.ts",
-          "sha256": "19c8a6d67ea65355ad9e897c3e7160ecb909536c9af5448fa4a91d4cdb6cb4bb"
+          "sha256": "3f1dbe043723c8137bbff9863c558544de56e5033a6a754be7535baa35d38420"
         },
         {
           "path": "src/hyper/core/route.ts",
-          "sha256": "e0a9c2b3e993adf5b1c35ed35f0cfada3b15216f77298190cb27cce84c35b706"
+          "sha256": "4ccfaef78a2f544ef20b77050601e7d338fab464ed0de6bb94afc0b7221b7521"
         },
         {
           "path": "src/hyper/core/router.ts",
-          "sha256": "1e47064e4abb860a754f3b0a271826635bdf3df0841d33d8d4e0e145fcc22514"
+          "sha256": "b875a492775c9f454be511273067ff880ea3fafefcae2a2c84c537d7a12736d2"
         },
         {
           "path": "src/hyper/core/security.ts",
-          "sha256": "6f2dcbf7c677a9060145386290f43539c302572a41024b01a21913a61d2705c5"
+          "sha256": "bd0859dcc97f60c277594096d360c25c7cc7cde6d0ece8df1a95831404b5c89e"
         },
         {
           "path": "src/hyper/core/standard-schema.ts",
-          "sha256": "923629014530955f12728d98bdc57d08f32b627663f6a36f1ed1bb438852b8a1"
+          "sha256": "a40ca4224172f47c1dbd04dbe592b61d0a9dd1d9e6b5b1eac1b9a43e741b1c52"
+        },
+        {
+          "path": "src/hyper/core/sub-app.ts",
+          "sha256": "3e2095351d2324f237a6bd8ddb8c1d36f8b79a9bdee9dd1b422664ed9947b0de"
         },
         {
           "path": "src/hyper/core/timeout.ts",
-          "sha256": "4d4db16b547c04032107ac3eaa5ed4d78200fc0331b612041eff3d52b42b1899"
+          "sha256": "8c8789ff75cb84093d99ebfee9e46602e5bd11a93bc447b08564d9e58fde229c"
         },
         {
           "path": "src/hyper/core/types.ts",
-          "sha256": "0d56c4b5fc4a2829c7c65f3395f96f1c33b64c271c514922ce3d3bcab89040ec"
+          "sha256": "94cd8d381af1bee3b6c9bbb94f0f59ca59467df317bba4f8bfb76f63d16e2202"
         },
         {
           "path": "src/hyper/core/url.ts",
-          "sha256": "196fda812760f56dba711823e4602bc4c6ddb2928564fce216039fe43178d66e"
+          "sha256": "8d61bb4913f961cbc70004ae3e035c1185dd770aacf7004edadb12eb3af9326d"
         }
       ]
     },
@@ -151,6 +189,17 @@
         {
           "path": "src/hyper/csp/index.ts",
           "sha256": "09cf676fb52fc07d0fd91cf6550853aac45381acebb00119f89a8f1f2b418968"
+        }
+      ]
+    },
+    "etag": {
+      "version": "1.1.0",
+      "installedAt": "2026-12-23T01:48:22.076Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/etag/index.ts",
+          "sha256": "341b0220da83471fccc0007e44b47c2ba3152186df6dd64d0d0dff256399e0d8"
         }
       ]
     },
@@ -232,6 +281,17 @@
         {
           "path": "src/hyper/mcp/server.ts",
           "sha256": "0d8b22d4b3990aa78c63507c48316f77b1047402f7aa6906d6014e132e57d3f6"
+        }
+      ]
+    },
+    "timing": {
+      "version": "1.2.0",
+      "installedAt": "2026-12-23T01:48:16.687Z",
+      "alias": "@hyper",
+      "files": [
+        {
+          "path": "src/hyper/timing/index.ts",
+          "sha256": "69a5fba903f78eb4c5599a09e72ea5d19401637fc2ef2abc3ffce487e8b91f54"
         }
       ]
     }

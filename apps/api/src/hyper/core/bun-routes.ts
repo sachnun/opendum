@@ -9,14 +9,13 @@ import {
   type BootedState,
   type CompiledRoute,
   type HookPlugins,
-  bodyTooLargeError,
+  applyOnResponse,
   checkMethodOverride,
   finalizeFast,
   finalizeSlow,
   handleErrorSync,
   invalidJsonError,
   methodOverrideRejected,
-  notFoundRouteResponse,
 } from "./dispatch.ts"
 import {
   INIT_JSON_200,
@@ -26,13 +25,21 @@ import {
   coerce,
   consumePrebakedFlag,
 } from "./response.ts"
-import { EMPTY_PARAMS, MethodSlots, hasPathParams, isBunNativePath } from "./router.ts"
-import { assertNoProtoKeys } from "./security.ts"
+import { isJsonType, payloadTooLarge } from "./request.ts"
+import {
+  EMPTY_PARAMS,
+  MethodSlots,
+  hasPathParams,
+  isBunNativePath,
+  shadowedPaths,
+} from "./router.ts"
+import { applyDefaultHeaders, assertJsonDepth, assertNoProtoKeys } from "./security.ts"
 import {
   SchemaValidationError,
   type StandardSchemaV1Props,
   type StandardSchemaV1Result,
   isThenable,
+  parseQuery,
 } from "./standard-schema.ts"
 import { settle, withTimeout } from "./timeout.ts"
 import type {
@@ -173,6 +180,17 @@ function validateSyncOrAsync(
   if (isThenable<StandardSchemaV1Result<unknown>>(r)) return ASYNC_VALIDATION
   if (r.issues && r.issues.length > 0) throw new SchemaValidationError(r.issues)
   return (r as { value: unknown }).value
+}
+
+function validateQuery(
+  std: StandardSchemaV1Props<unknown, unknown>,
+  query: Record<string, string | string[]>,
+): unknown {
+  const r = parseQuery(std, query)
+  if (!isThenable(r)) return r
+  // Validated again on the async path, which is where a failure gets reported.
+  Promise.resolve(r).catch(() => {})
+  return ASYNC_VALIDATION
 }
 
 /** Shared secure-output completion used by top-level secure route factories. */
@@ -332,7 +350,7 @@ function compileValidatedNoBodyHandler(
       }
       let validatedQuery: unknown = QUERY_UNSET
       if (queryStandard !== null) {
-        const v = validateSyncOrAsync(queryStandard, parseQueryFromRawUrl(rawUrl))
+        const v = validateQuery(queryStandard, parseQueryFromRawUrl(rawUrl))
         if (v === ASYNC_VALIDATION) return dispatchWithEnv(cr, rawParams, req, https, warmBooted)
         validatedQuery = v
       }
@@ -379,6 +397,7 @@ function compileJsonPostHandler(
   bodyStandard: StandardSchemaV1Props<unknown, unknown> | null,
   bodyLimitBytes: number,
   rejectProtoKeys: boolean,
+  maxJsonDepth: number,
   isParameterized: boolean,
   useHeaders: boolean,
   rejectMethodOverride: boolean,
@@ -403,15 +422,16 @@ function compileJsonPostHandler(
     return (req: Request): Response | Promise<Response> => {
       const h = req.headers
       const ct = h.get("content-type")
-      const clHeader = ct !== null && ct.indexOf("json") !== -1 ? h.get("content-length") : null
+      const clHeader = ct !== null && isJsonType(ct) ? h.get("content-length") : null
       if (clHeader === null) return dispatchWithEnv(cr, EMPTY_PARAMS, req, false, warmBooted)
       const cl = +clHeader
       if (cl > bodyLimitBytes) {
-        return handleErrorSync(bodyTooLargeError(cl, bodyLimitBytes), false, false, false)
+        return handleErrorSync(payloadTooLarge(cl, bodyLimitBytes), false, false, false)
       }
       if (!(cl > 0)) return dispatchWithEnv(cr, EMPTY_PARAMS, req, false, warmBooted)
       return req.json().then((parsed: unknown): Response | Promise<Response> => {
         try {
+          if (maxJsonDepth > 0 && cl > maxJsonDepth * 2) assertJsonDepth(parsed, maxJsonDepth)
           if (rejectProtoKeys) assertNoProtoKeys(parsed)
           const out = handlerFn(new RequestContext(req, EMPTY_PARAMS, staticCtx, parsed))
           if (typeof out === "string") return new Response(out)
@@ -446,7 +466,7 @@ function compileJsonPostHandler(
       ? ((req as BunRequestWithParams).params ?? EMPTY_PARAMS)
       : EMPTY_PARAMS
     const ct = h.get("content-type")
-    const clHeader = ct !== null && ct.indexOf("json") !== -1 ? h.get("content-length") : null
+    const clHeader = ct !== null && isJsonType(ct) ? h.get("content-length") : null
     if (clHeader === null) return dispatchWithEnv(cr, rawParams, req, https, warmBooted)
     const cl = +clHeader
     if (!(cl > 0)) return dispatchWithEnv(cr, rawParams, req, https, warmBooted)
@@ -461,7 +481,7 @@ function compileJsonPostHandler(
           validatedParams = v as Record<string, string>
         }
         if (queryStandard !== null) {
-          const v = validateSyncOrAsync(queryStandard, parseQueryFromRawUrl(rawUrl))
+          const v = validateQuery(queryStandard, parseQueryFromRawUrl(rawUrl))
           if (v === ASYNC_VALIDATION) return dispatchWithEnv(cr, rawParams, req, https, warmBooted)
           validatedQuery = v
         }
@@ -471,12 +491,13 @@ function compileJsonPostHandler(
     }
 
     if (cl > bodyLimitBytes) {
-      return handleErrorSync(bodyTooLargeError(cl, bodyLimitBytes), https, useHeaders, hstsEnv)
+      return handleErrorSync(payloadTooLarge(cl, bodyLimitBytes), https, useHeaders, hstsEnv)
     }
 
     return req.json().then(
       (parsed: unknown): Response | Promise<Response> => {
         try {
+          if (maxJsonDepth > 0 && cl > maxJsonDepth * 2) assertJsonDepth(parsed, maxJsonDepth)
           if (rejectProtoKeys) assertNoProtoKeys(parsed)
           let bodyVal: unknown = parsed
           if (bodyStandard !== null) {
@@ -604,7 +625,11 @@ function tracked(handler: (req: Request) => Response | Promise<Response>): BunRo
 
 export function buildBunRoutes(
   compiledRoutes: readonly CompiledRoute[],
-  fetch: (req: Request) => Response | Promise<Response>,
+  dispatchUnmatched: (
+    req: Request,
+    https: boolean,
+    booted: BootedState,
+  ) => Response | Promise<Response>,
   getBooted: () => BootedState | null,
   ensureBootedAsync: () => Promise<BootedState>,
   dispatchWithEnv: DispatchWithEnvFn,
@@ -615,8 +640,8 @@ export function buildBunRoutes(
   rejectMethodOverride: boolean,
   useHeaders: boolean,
   hstsEnv: string | false,
-  bodyLimitBytes: number,
   rejectProtoKeys: boolean,
+  maxJsonDepth: number,
 ): BunRoutes {
   const map: BunRoutes = {}
   const groups: PathGroup[] = []
@@ -755,6 +780,7 @@ export function buildBunRoutes(
       !hasDerives &&
       !envRequired &&
       cr.hasBodyMethod &&
+      !cr.rawBody &&
       cr.headersSchema === null
     ) {
       return compileJsonPostHandler(
@@ -765,8 +791,9 @@ export function buildBunRoutes(
         cr.paramsSchema !== null ? cr.paramsSchema["~standard"] : null,
         cr.querySchema !== null ? cr.querySchema["~standard"] : null,
         cr.bodySchema !== null ? cr.bodySchema["~standard"] : null,
-        bodyLimitBytes,
+        cr.bodyLimitBytes,
         rejectProtoKeys,
+        maxJsonDepth,
         isParameterized,
         useHeaders,
         rejectMethodOverride,
@@ -806,37 +833,15 @@ export function buildBunRoutes(
     }
   }
 
+  const shadowed = shadowedPaths(groups.map((group) => group.path))
   for (let g = 0; g < groups.length; g++) {
     const group = groups[g]!
     const path = group.path
     const list = group.routes
-    if (!isBunNativePath(path)) continue
+    if (!isBunNativePath(path) || shadowed.has(path)) continue
 
     // Bun answers a mounted `Response` itself, which would skip every plugin hook.
-    const nativeStatic = !hooks.hasPreRoute && !hasLifecycleHooks
-    let allStatic = nativeStatic && list.length > 0
-    if (allStatic) {
-      for (let i = 0; i < list.length; i++) {
-        if (!list[i]!.isStatic) {
-          allStatic = false
-          break
-        }
-      }
-    }
-    if (allStatic && list.length === 1 && list[0]!.staticResponse !== null) {
-      map[path] = list[0]!.staticResponse
-      continue
-    }
-    if (allStatic) {
-      const methodMap: Record<string, Response> = {}
-      for (let i = 0; i < list.length; i++) {
-        const cr = list[i]!
-        if (cr.staticResponse !== null) methodMap[cr.method] = cr.staticResponse
-      }
-      map[path] = methodMap
-      continue
-    }
-
+    const nativeStatic = !hooks.hasPreRoute && !hasLifecycleHooks && !hooks.hasOnResponse
     const isParameterized = hasPathParams(path)
 
     if (hooks.hasPreRoute) {
@@ -864,15 +869,8 @@ export function buildBunRoutes(
           return handleErrorSync(e, https, useHeaders, hstsEnv)
         }
         const cr = slots.lookup(req.method)
-        if (cr === null) {
-          return finalizeSlow(
-            notFoundRouteResponse(req.method, path),
-            https,
-            useHeaders,
-            hstsEnv,
-            null,
-          )
-        }
+        // Bun picks this handler by path alone, so a less specific route may have the method.
+        if (cr === null) return dispatchUnmatched(req, https, booted)
         const params = isParameterized
           ? ((req as BunRequestWithParams).params ?? EMPTY_PARAMS)
           : EMPTY_PARAMS
@@ -894,7 +892,7 @@ export function buildBunRoutes(
       const cr = list[i]!
       const entry: Response | BunRouteHandler =
         nativeStatic && cr.isStatic && cr.staticResponse !== null
-          ? cr.staticResponse
+          ? prepareStaticResponse(cr.staticResponse, useHeaders, cr.routeOverrides)
           : cr.zeroArg && !hasLifecycleHooks && !hasDerives
             ? compileVerbHandler(cr, isParameterized)
             : tracked(compileVerbHandler(cr, isParameterized))
@@ -906,6 +904,41 @@ export function buildBunRoutes(
     map[path] = methodMap
   }
 
-  void fetch
+  if (hooks.hasOnResponse) {
+    const wrap =
+      (handler: BunRouteHandler): BunRouteHandler =>
+      (req, server) =>
+        applyOnResponse(hooks, req, handler(req, server))
+    for (const [path, entry] of Object.entries(map)) {
+      if (typeof entry === "function") map[path] = wrap(entry)
+      else if (!(entry instanceof Response)) {
+        for (const [method, handler] of Object.entries(entry)) {
+          if (typeof handler === "function") entry[method] = wrap(handler)
+        }
+      }
+    }
+  }
   return map
+}
+
+/** Bake default security headers and route overrides once, so Bun still serves natively. */
+function prepareStaticResponse(
+  res: Response,
+  useHeaders: boolean,
+  overrides: Readonly<Record<string, string>> | null,
+): Response {
+  if (!useHeaders && overrides === null) return res
+  const copy = res.clone()
+  if (useHeaders) {
+    return applyDefaultHeaders(copy, {
+      https: false,
+      emitHsts: false,
+      ...(overrides !== null && { overrides }),
+    })
+  }
+  for (const k in overrides) {
+    const v = overrides[k]
+    if (v !== undefined) copy.headers.set(k.toLowerCase(), v)
+  }
+  return copy
 }

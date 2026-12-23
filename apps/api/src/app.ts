@@ -1,25 +1,19 @@
-import {
-  Hyper,
-  redirect,
-  type BunRouteHandler,
-  type BunRoutes,
-  type HyperApp,
-} from "@hyper/core";
-import { Effect } from "effect";
+import { Hyper, redirect } from "@hyper/core";
+import { compress } from "@hyper/compress";
+import { contextStorage } from "@hyper/context-storage";
+import { cors } from "@hyper/cors";
+import { csp } from "@hyper/csp";
+import { etag } from "@hyper/etag";
+import { health } from "@hyper/health";
+import { hyperLog } from "@hyper/log";
+import { timingPlugin } from "@hyper/timing";
+import { Effect, Result } from "effect";
 import { MAX_REQUEST_BODY_BYTES } from "@opendum/api/config";
 import { proxyContext } from "@opendum/api/context";
 import { handleInference } from "@opendum/api/handlers/inference";
 import { handleModels } from "@opendum/api/handlers/models";
 import { internalResponse, notFound, unknownEndpoint } from "@opendum/api/handlers/errors";
 import { Chat, Messages, Responses, type Adapter } from "@opendum/api/proxy/endpoints";
-import { contextStorage } from "@hyper/context-storage";
-import { health } from "@hyper/health";
-import { hyperLog } from "@hyper/log";
-import { corsPlugin, finalizeCors } from "@opendum/api/src/plugins/cors";
-import { cspPlugin, finalizeCsp } from "@opendum/api/src/plugins/csp";
-import { httpPlugin, rawRequest, withCacheHeaders } from "@opendum/api/src/plugins/http";
-import { installShutdownHandlers, lifecyclePlugin, warmup } from "@opendum/api/src/plugins/lifecycle";
-import { requestIdPlugin } from "@opendum/api/src/plugins/request-id";
 import startAuth from "@opendum/api/src/routes/auth-start";
 import handoffAuth from "@opendum/api/src/routes/auth-handoff";
 import { serveAuth } from "@opendum/api/src/routes/auth-handler";
@@ -33,12 +27,18 @@ function requestRoute(handler: RequestHandler): RouteHandler {
   return ({ req }) => handler(req);
 }
 
-function rawRoute(handler: RequestHandler): RouteHandler {
-  return ({ req }) => handler(rawRequest(req));
-}
-
 function registerAll(app: Hyper, path: string, handler: RouteHandler): void {
   app.get(path, handler).post(path, handler).put(path, handler).patch(path, handler).delete(path, handler);
+}
+
+function registerRaw(app: Hyper, path: string, handler: RouteHandler): void {
+  const opts = { rawBody: true };
+  app
+    .get(path, opts, handler)
+    .post(path, opts, handler)
+    .put(path, opts, handler)
+    .patch(path, opts, handler)
+    .delete(path, opts, handler);
 }
 
 function serveFallback(request: Request): Response {
@@ -77,8 +77,7 @@ async function serveInference(request: Request, body: unknown, endpoint: Adapter
         Effect.sync(() => {
           void Effect.runFork(
             Effect.logError("unhandled inference error").pipe(
-              Effect.annotateLogs({ endpoint: endpoint.endpoint, cause: String(cause) })
-            )
+              Effect.annotateLogs({ endpoint: endpoint.endpoint, cause: String(cause) }))
           );
           return internalResponse(endpoint.format);
         })
@@ -87,9 +86,43 @@ async function serveInference(request: Request, body: unknown, endpoint: Adapter
   );
 }
 
+
+function warmup(): void {
+  if (!process.env.DATABASE_URL) return;
+
+  Effect.runFork(
+    Effect.gen(function* () {
+      const startedAt = performance.now();
+      const { registry } = yield* Effect.promise(() => import("@opendum/api/web/lib/proxy/models"));
+      yield* Effect.tryPromise({ try: () => proxyContext(), catch: (cause) => cause });
+      yield* Effect.log(
+        `[api] warmup ready with ${registry.allModels().length} models in ${Math.round(performance.now() - startedAt)}ms`
+      );
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError("[api] warmup failed").pipe(Effect.annotateLogs({ cause: String(cause) }))
+      )
+    )
+  );
+}
+
 const chat = new Chat();
 const responses = new Responses();
 const messages = new Messages();
+
+function configuredWebOrigin(): string[] {
+  const source = process.env.WEB?.trim();
+  if (!source) return [];
+  const parsed = Result.try({ try: () => new URL(source), catch: () => null });
+  return Result.isFailure(parsed) ? [] : [parsed.success.origin];
+}
+
+const ALLOWED_ORIGINS = new Set([
+  "https://opendum.com",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  ...configuredWebOrigin(),
+]);
 
 const app = new Hyper({
   name: "opendum-api",
@@ -100,13 +133,22 @@ const app = new Hyper({
     requestTimeoutMs: 0,
   },
 })
-  .use(corsPlugin)
-  .use(cspPlugin)
-  .use(httpPlugin)
+  .use(
+    cors({
+      origin: (origin) => ALLOWED_ORIGINS.has(origin),
+      methods: ["GET", "POST", "OPTIONS"],
+      headers: ["content-type", "authorization"],
+      credentials: true,
+      exposeHeaders: ["www-authenticate", "x-provider-account-id"],
+      maxAge: 86400,
+    })
+  )
+  .use(csp())
   .use(contextStorage())
-  .use(requestIdPlugin)
+  .use(timingPlugin())
+  .use(etag())
+  .use(compress())
   .use(hyperLog({ service: "opendum-api" }))
-  .use(lifecyclePlugin)
   .use(health({ path: "/health", livenessPath: false, readinessPath: false }))
   .get("/", () => redirect("/v1", 308))
   .get("/v1/models", ({ req }) => serveModels(req))
@@ -116,84 +158,19 @@ const app = new Hyper({
   .get("/api/auth/start", requestRoute(startAuth))
   .get("/api/auth/handoff", requestRoute(handoffAuth));
 
-registerAll(app, "/api/auth", rawRoute(serveAuth));
-registerAll(app, "/api/auth/*", rawRoute(serveAuth));
-registerAll(app, "/.well-known/*", rawRoute(serveAuth));
-registerAll(app, "/mcp", rawRoute(serveMcp));
-registerAll(app, "/rpc", rawRoute(serveRpc));
-registerAll(app, "/rpc/*", rawRoute(serveRpc));
+registerRaw(app, "/api/auth", requestRoute(serveAuth));
+registerRaw(app, "/api/auth/*", requestRoute(serveAuth));
+registerRaw(app, "/.well-known/*", requestRoute(serveAuth));
+registerRaw(app, "/mcp", requestRoute(serveMcp));
+registerRaw(app, "/rpc", requestRoute(serveRpc));
+registerRaw(app, "/rpc/*", requestRoute(serveRpc));
 registerAll(app, "/v1", requestRoute(serveFallback));
 registerAll(app, "/v1/", requestRoute(serveFallback));
 registerAll(app, "/v1/*", requestRoute(serveFallback));
 registerAll(app, "/*", requestRoute(serveFallback));
 
-function finalizeResponse(request: Request, response: Response): Response | Promise<Response> {
-  const cached = withCacheHeaders(request, response);
-  const cspResult = finalizeCsp(request, cached);
-  if (cspResult instanceof Promise) return cspResult.then((next) => finalizeCors(request, next));
-  return finalizeCors(request, cspResult);
-}
-
-function wrapRouteHandler(handler: BunRouteHandler): BunRouteHandler {
-  return (request) => {
-    const result = handler(request);
-    if (result instanceof Response) return finalizeResponse(request, result);
-    return result.then((response) => finalizeResponse(request, response));
-  };
-}
-
-function wrapRouteEntry(entry: Response | BunRouteHandler): Response | BunRouteHandler {
-  if (entry instanceof Response) return (request) => finalizeResponse(request, entry.clone());
-  return wrapRouteHandler(entry);
-}
-
-function wrapRoutes(routes: BunRoutes): BunRoutes {
-  const wrapped: BunRoutes = {};
-  for (const [path, value] of Object.entries(routes)) {
-    if (typeof value === "function" || value instanceof Response) {
-      wrapped[path] = wrapRouteEntry(value);
-      continue;
-    }
-    const methods: Record<string, Response | BunRouteHandler> = {};
-    for (const [method, entry] of Object.entries(value)) {
-      methods[method] = wrapRouteEntry(entry);
-    }
-    wrapped[path] = methods;
-  }
-  return wrapped;
-}
-
-function wrapApp(built: HyperApp): HyperApp {
-  return {
-    ...built,
-    routes: wrapRoutes(built.routes),
-    fetch: (request: Request) => {
-      const result = built.fetch(request);
-      if (result instanceof Response) return finalizeResponse(request, result);
-      return result.then((response) => finalizeResponse(request, response));
-    },
-  };
-}
-
-function lazyWrapApp(app: Hyper): () => HyperApp {
-  const rawBuild = app.build.bind(app);
-  let wrapped: HyperApp | undefined;
-  return () => {
-    wrapped ??= wrapApp(rawBuild());
-    return wrapped;
-  };
-}
-
-const buildWrapped = lazyWrapApp(app);
-app.build = buildWrapped;
-Object.defineProperty(app, "fetch", {
-  configurable: true,
-  value: (request: Request) => buildWrapped().fetch(request),
-});
-
 if (import.meta.main) {
   warmup();
-  installShutdownHandlers();
 }
 
 export default app;

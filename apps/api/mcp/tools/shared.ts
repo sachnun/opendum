@@ -12,51 +12,24 @@ export type ToolEnv = {
   authHeader: string;
 };
 
-export type ToolConfig<S extends z.ZodType | undefined = undefined> = {
-  title?: string;
-  description: string;
-  inputSchema?: S;
+const EMPTY_IDENTITY: ModelIdentity = {
+  userId: "",
+  accessMode: "all",
+  accessList: [],
+  roamingEnabled: false,
 };
 
-export type ToolArgs<S extends z.ZodType | undefined> = S extends z.ZodType ? z.infer<S> : Record<string, never>;
-
-export type ToolHandler<S extends z.ZodType | undefined = undefined> = (
-  args: ToolArgs<S>
-) => unknown;
-
-export interface ToolRegistrar {
-  registerTool<S extends z.ZodType | undefined = undefined>(
-    name: string,
-    config: ToolConfig<S>,
-    handler: ToolHandler<S>
-  ): void;
+export function envFromCtx(context: McpContext, ctx: unknown): ToolEnv {
+  const source = (ctx ?? {}) as { mcpIdentity?: ModelIdentity; mcpAuthHeader?: string };
+  return {
+    context,
+    identity: source.mcpIdentity ?? EMPTY_IDENTITY,
+    authHeader: source.mcpAuthHeader ?? "",
+  };
 }
 
-export type RegisteredTool = {
-  name: string;
-  title?: string;
-  description: string;
-  inputSchema?: z.ZodType;
-  handler: (args: unknown) => unknown;
-};
 
-export class ToolRegistry implements ToolRegistrar {
-  readonly tools: RegisteredTool[] = [];
 
-  registerTool<S extends z.ZodType | undefined = undefined>(
-    name: string,
-    config: ToolConfig<S>,
-    handler: ToolHandler<S>
-  ): void {
-    this.tools.push({
-      name,
-      title: config.title,
-      description: config.description,
-      inputSchema: config.inputSchema,
-      handler: handler as unknown as RegisteredTool["handler"],
-    });
-  }
-}
 
 export const JSON_RECORD = z.record(z.string(), z.unknown());
 
