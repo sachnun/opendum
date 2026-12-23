@@ -6,7 +6,7 @@ import { createAuth } from "@opendum/api/web/auth";
 import { handoffUrl, webOrigin, safePath } from "@opendum/api/web/lib/handoff";
 import { requestOrigin } from "@opendum/api/web/lib/request-origin";
 
-const providerSchema = z.enum(["github", "google"]);
+const providerSchema = z.enum(["google"]);
 
 export default async function start(request: Request): Promise<Response> {
   const query = new URL(request.url).searchParams;

@@ -24,8 +24,6 @@ process.env.BETTER_AUTH_SECRET ??= "oauth-integration-secret-0123456789abcdef";
 process.env.BETTER_AUTH_URL = API;
 process.env.WEB = WEB;
 process.env.MAINTAINERS ??= "[]";
-process.env.GITHUB_CLIENT_ID ??= "github-test-id";
-process.env.GITHUB_CLIENT_SECRET ??= "github-test-secret";
 process.env.GOOGLE_CLIENT_ID ??= "google-test-id";
 process.env.GOOGLE_CLIENT_SECRET ??= "google-test-secret";
 

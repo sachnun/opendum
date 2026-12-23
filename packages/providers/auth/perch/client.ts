@@ -74,11 +74,10 @@ export function perchAuth(runtime: AuthRuntime) {
   });
 
   function providerId(config: PerchAuthConfig) {
-    const enabled = (config.providers ?? []).filter((provider) => provider === "google" || provider === "github");
-    if (enabled.length === 0) {
+    if (!(config.providers ?? []).includes("google")) {
       return Effect.fail(runtime.unavailable("No supported Perch OAuth provider is enabled right now."));
     }
-    return Effect.succeed(enabled.includes("google") ? "google" : "github");
+    return Effect.succeed("google");
   }
 
   const pkcePair = Effect.fn("perch.pkcePair")(function* () {

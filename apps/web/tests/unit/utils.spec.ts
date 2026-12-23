@@ -16,8 +16,7 @@ test("messageOf falls back for unknown errors", () => {
   expect(messageOf("string error")).toBe("Request failed. Please try again.");
 });
 
-test("avatarUrl resizes GitHub and Google avatars", () => {
-  expect(avatarUrl("https://avatars.githubusercontent.com/u/1?v=4", 128).includes("s=128")).toBeTruthy();
+test("avatarUrl resizes Google avatars", () => {
   expect(avatarUrl("https://lh3.googleusercontent.com/a/user", 96)).toBe("https://lh3.googleusercontent.com/a/user=s96-c");
   expect(avatarUrl("https://lh3.googleusercontent.com/a/user=s64-c", 96)).toBe("https://lh3.googleusercontent.com/a/user=s96-c");
 });
