@@ -1,0 +1,10 @@
+{
+  "providers": [
+    "kiro"
+  ],
+  "providerConfig": {
+    "kiro": {
+      "upstream": "claude-sonnet-5.6"
+    }
+  }
+}
