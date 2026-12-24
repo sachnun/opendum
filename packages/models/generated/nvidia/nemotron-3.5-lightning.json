@@ -3,8 +3,7 @@
     "opencode",
     "kilo_code",
     "openrouter",
-    "nvidia_nim",
-    "cline"
+    "nvidia_nim"
   ],
   "aliases": [
     "nvidia-nemotron-3.5-lightning-free",
@@ -40,11 +39,6 @@
     }
   },
   "providerConfig": {
-    "cline": {
-      "upstream": "nvidia/nemotron-3.5-lightning-free",
-      "contextWindow": 262144,
-      "maxOutputTokens": 131072
-    },
     "kilo_code": {
       "upstream": "nvidia/nemotron-3.5-lightning:free",
       "contextWindow": 262144,
