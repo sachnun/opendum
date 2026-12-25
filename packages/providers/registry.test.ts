@@ -5,6 +5,7 @@ import type { Registry } from "@opendum/models/runtime";
 const EXPECTED = [
   "antigravity",
   "cline",
+  "clixad",
   "codex",
   "deepai",
   "freepi",
@@ -38,7 +39,7 @@ describe("provider registry", () => {
   it("reports credential refreshers", () => {
     const registry = new ProviderRegistry({ models: {} as Registry, fallback: null });
     const refreshable = registry.refreshableProviderNames();
-    for (const name of ["antigravity", "cline", "codex", "freepi", "kiro", "perch", "workbuddy"]) {
+    for (const name of ["antigravity", "cline", "clixad", "codex", "freepi", "kiro", "perch", "workbuddy"]) {
       expect(refreshable.includes(name), `missing refresher: ${name}`).toBeTruthy();
     }
     expect(!refreshable.includes("openrouter")).toBeTruthy();

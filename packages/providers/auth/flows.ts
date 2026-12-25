@@ -11,6 +11,7 @@ import { kiroAuth } from "@opendum/providers/auth/kiro/index";
 import { workbuddyAuth } from "@opendum/providers/auth/workbuddy/index";
 import { zroAuth } from "@opendum/providers/auth/zro/client";
 import { freepiAuth } from "@opendum/providers/auth/freepi/client";
+import { clixadAuth } from "@opendum/providers/auth/clixad/client";
 import { perchAuth } from "@opendum/providers/auth/perch/index";
 import { clineAuth } from "@opendum/providers/auth/cline/index";
 import { badRequest, type AuthFailure } from "@opendum/providers/auth/failure";
@@ -128,6 +129,7 @@ export function deviceFlows(runtime: AuthRuntime): Record<DeviceProviderKey, Dev
   const cline = clineAuth(runtime);
   const zro = zroAuth(runtime);
   const freepi = freepiAuth(runtime);
+  const clixad = clixadAuth(runtime);
 
   return {
     codex: {
@@ -169,6 +171,14 @@ export function deviceFlows(runtime: AuthRuntime): Record<DeviceProviderKey, Dev
       flow: {
         startDeviceFlow: () => freepi.startDeviceFlow(),
         pollDeviceAuth: (deviceCode) => freepi.pollDeviceAuth(deviceCode),
+      },
+    },
+    clixad: {
+      label: "Clixad",
+      emailPrefix: "clixad",
+      flow: {
+        startDeviceFlow: () => clixad.startDeviceFlow(),
+        pollDeviceAuth: (deviceCode) => clixad.pollDeviceAuth(deviceCode),
       },
     },
   };
