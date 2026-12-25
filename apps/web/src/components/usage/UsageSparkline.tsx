@@ -1,4 +1,4 @@
-import { Show, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "~/lib/utils";
 
 export interface UsageSparklineProps {
@@ -6,6 +6,7 @@ export interface UsageSparklineProps {
   color: string;
   ariaLabel?: string;
   class?: string | string[];
+  className?: string | string[];
   height?: number;
 }
 
@@ -32,51 +33,39 @@ function sparkPath(values: number[], width: number, height: number): string {
     .join(" ");
 }
 
-export function UsageSparkline(props: UsageSparklineProps): JSX.Element {
-  const [chartWidth, setChartWidth] = createSignal(120);
-  let container: HTMLDivElement | undefined;
-  let observer: ResizeObserver | null = null;
+export function UsageSparkline(props: UsageSparklineProps) {
+  const [chartWidth, setChartWidth] = useState(120);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
-  onMount(() => {
-    if (!container) return;
-    const element = container;
-    observer = new ResizeObserver((entries) => {
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width ?? element.getBoundingClientRect().width;
       setChartWidth(Math.max(1, Math.round(width)));
     });
     observer.observe(element);
-  });
+    return () => observer.disconnect();
+  }, []);
 
-  onCleanup(() => observer?.disconnect());
-
-  const height = () => props.height ?? 32;
-  const path = createMemo(() => sparkPath(props.values, chartWidth(), height()));
-  const areaPath = createMemo(() => (path() ? `${path()} L${chartWidth()},${height()} L0,${height()} Z` : ""));
+  const height = props.height ?? 32;
+  const path = useMemo(() => sparkPath(props.values, chartWidth, height), [props.values, chartWidth, height]);
+  const areaPath = useMemo(() => (path ? `${path} L${chartWidth},${height} L0,${height} Z` : ""), [path, chartWidth, height]);
 
   return (
-    <div ref={container} class={cn("relative h-8 w-full", props.class)}>
+    <div ref={containerRef} className={cn("relative h-8 w-full", props.class, props.className)}>
       <svg
-        viewBox={`0 0 ${chartWidth()} ${height()}`}
-        class="h-full w-full"
+        viewBox={`0 0 ${chartWidth} ${height}`}
+        className="h-full w-full"
         preserveAspectRatio="none"
         role="img"
         aria-label={props.ariaLabel ?? "Usage trend"}
       >
-        <path d={`M0,${height()} L${chartWidth()},${height()}`} stroke="var(--border)" stroke-width="1" fill="none" vector-effect="non-scaling-stroke" />
-        <Show when={areaPath()}>
-          <path d={areaPath()} fill={props.color} fill-opacity="0.18" stroke="none" />
-        </Show>
-        <Show when={path()}>
-          <path
-            d={path()}
-            stroke={props.color}
-            stroke-width="2"
-            vector-effect="non-scaling-stroke"
-            fill="none"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </Show>
+        <path d={`M0,${height} L${chartWidth},${height}`} stroke="var(--border)" strokeWidth="1" fill="none" vectorEffect="non-scaling-stroke" />
+        {areaPath && <path d={areaPath} fill={props.color} fillOpacity="0.18" stroke="none" />}
+        {path && (
+          <path d={path} stroke={props.color} strokeWidth="2" vectorEffect="non-scaling-stroke" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        )}
       </svg>
     </div>
   );

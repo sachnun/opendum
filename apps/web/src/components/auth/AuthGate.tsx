@@ -1,11 +1,11 @@
-import { Show, type JSX } from "solid-js";
-import { isAuthenticated } from "~/lib/auth";
+import type { ReactNode } from "react";
+import { useSearch } from "@tanstack/react-router";
+import { useIsAuthenticated } from "~/lib/auth";
 import { LoginScreen } from "~/components/auth/LoginScreen";
 
-export function AuthGate(props: { children?: JSX.Element }): JSX.Element {
-  return (
-    <Show when={isAuthenticated()} fallback={<LoginScreen />}>
-      {props.children}
-    </Show>
-  );
+export function AuthGate(props: { children?: ReactNode }) {
+  const authenticated = useIsAuthenticated();
+  const search = useSearch({ strict: false }) as { redirect?: string; error?: string };
+  if (!authenticated) return <LoginScreen redirect={search.redirect} error={search.error} />;
+  return <>{props.children}</>;
 }

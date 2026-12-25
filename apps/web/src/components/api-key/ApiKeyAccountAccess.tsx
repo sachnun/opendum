@@ -1,4 +1,4 @@
-import { createMemo, createSignal, type JSX } from "solid-js";
+import { useState } from "react";
 import { compareText } from "@opendum/models/compare";
 import { labelOf } from "@opendum/providers/provider-accounts";
 import type { AccessMode } from "~/lib/access-draft";
@@ -22,20 +22,20 @@ export interface ApiKeyAccountAccessProps {
   onUpdated: (value: { mode: AccessMode; accounts: string[] }) => void;
 }
 
-export function ApiKeyAccountAccess(props: ApiKeyAccountAccessProps): JSX.Element {
-  const [mode, setMode] = createSignal<AccessMode>(props.initialMode);
-  const [accounts, setAccounts] = createSignal<string[]>(props.initialAccounts);
-  const [isSaving, setIsSaving] = createSignal(false);
-  const [error, setError] = createSignal("");
-  const [saved, setSaved] = createSignal<AccessDraft>({ mode: props.initialMode, ids: props.initialAccounts });
+export function ApiKeyAccountAccess(props: ApiKeyAccountAccessProps) {
+  const [mode, setMode] = useState<AccessMode>(props.initialMode);
+  const [accounts, setAccounts] = useState<string[]>(props.initialAccounts);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState<AccessDraft>({ mode: props.initialMode, ids: props.initialAccounts });
 
-  const targets = createMemo<AccessTarget[]>(() =>
+  const targets = ((() =>
     props.availableAccounts.map((account) => ({
       id: account.id,
       label: account.email ? `${account.name} (${account.email})` : account.name,
       detail: `${labelOf(account.provider)}${account.email ? ` - ${account.email}` : ""}`,
     }))
-  );
+  )());
 
   function searchText(target: AccessTarget): string {
     const account = props.availableAccounts.find((entry) => entry.id === target.id);
@@ -66,17 +66,17 @@ export function ApiKeyAccountAccess(props: ApiKeyAccountAccessProps): JSX.Elemen
 
   return (
     <ApiKeyAccessPicker
-      mode={mode()}
+      mode={mode}
       onModeChange={setMode}
-      ids={accounts()}
+      ids={accounts}
       onIdsChange={setAccounts}
-      saved={saved()}
-      isSaving={isSaving()}
-      error={error()}
+      saved={saved}
+      isSaving={isSaving}
+      error={error}
       onSave={(value) => void save(value)}
       title="Accounts"
       noun="account"
-      targets={targets()}
+      targets={targets}
       searchText={searchText}
       initialMode={props.initialMode}
       initialIds={props.initialAccounts}

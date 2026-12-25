@@ -1,7 +1,7 @@
-import { splitProps, type JSX } from "solid-js";
+import type { ButtonHTMLAttributes } from "react";
 import { cn } from "~/lib/utils";
 
-export interface UiButtonProps extends Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "class"> {
+export interface UiButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "class"> {
   variant?: "default" | "destructive" | "outline" | "secondary" | "ghost" | "link";
   size?: "default" | "xs" | "sm" | "lg" | "icon" | "icon-xs" | "icon-sm" | "icon-lg";
   class?: string | string[];
@@ -27,21 +27,22 @@ const sizeClasses = {
   "icon-lg": "size-10",
 };
 
-export function UiButton(props: UiButtonProps): JSX.Element {
-  const [local, rest] = splitProps(props, ["variant", "size", "class", "type", "children"]);
+export function UiButton(props: UiButtonProps) {
+  const { variant, size, class: classProp, className, type, children, ...rest } = props;
 
   return (
     <button
       {...rest}
-      type={local.type ?? "button"}
-      class={cn(
+      type={type ?? "button"}
+      className={cn(
         "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium outline-none transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=size-])]:size-4",
-        variantClasses[local.variant ?? "default"],
-        sizeClasses[local.size ?? "default"],
-        local.class
+        variantClasses[variant ?? "default"],
+        sizeClasses[size ?? "default"],
+        classProp,
+        className
       )}
     >
-      {local.children}
+      {children}
     </button>
   );
 }

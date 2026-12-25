@@ -1,4 +1,4 @@
-import { Show, createSignal, onCleanup, type JSX } from "solid-js";
+import { useEffect, useRef, useState } from "react";
 import type { KeyListItem } from "~/lib/api-types";
 import { api } from "~/api";
 import { errorText, raise, settle } from "~/lib/settle";
@@ -18,36 +18,36 @@ export interface ApiKeyActionsProps {
   onRefreshMe?: () => void;
 }
 
-export function ApiKeyActions(props: ApiKeyActionsProps): JSX.Element {
-  const [isDeleting, setIsDeleting] = createSignal(false);
-  const [deleteDialogOpen, setDeleteDialogOpen] = createSignal(false);
-  const [isRevealed, setIsRevealed] = createSignal(false);
-  const [isTemporarilyRevealed, setIsTemporarilyRevealed] = createSignal(false);
-  const [revealedKey, setRevealedKey] = createSignal<string | null>(null);
-  const [isLoading, setIsLoading] = createSignal(false);
-  const [copied, setCopied] = createSignal(false);
-  const [errorMessage, setErrorMessage] = createSignal("");
-  let copyTimeout: ReturnType<typeof setTimeout> | null = null;
+export function ApiKeyActions(props: ApiKeyActionsProps) {
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [isRevealed, setIsRevealed] = useState(false);
+  const [isTemporarilyRevealed, setIsTemporarilyRevealed] = useState(false);
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isKeyVisible = () => (isRevealed() || isTemporarilyRevealed()) && Boolean(revealedKey());
-  const displayKey = () => (isKeyVisible() && revealedKey() ? revealedKey() : props.apiKey.keyPreview);
+  const isKeyVisible = () => (isRevealed || isTemporarilyRevealed) && Boolean(revealedKey);
+  const displayKey = () => (isKeyVisible() && revealedKey ? revealedKey : props.apiKey.keyPreview);
 
   async function revealKey() {
     if (props.readonly) return;
-    if (isRevealed()) {
+    if (isRevealed) {
       setIsRevealed(false);
       setIsTemporarilyRevealed(false);
       setRevealedKey(null);
       return;
     }
 
-    if (isTemporarilyRevealed()) {
+    if (isTemporarilyRevealed) {
       setIsTemporarilyRevealed(false);
       setRevealedKey(null);
       return;
     }
 
-    if (revealedKey()) {
+    if (revealedKey) {
       setIsTemporarilyRevealed(false);
       setIsRevealed(true);
       return;
@@ -71,7 +71,7 @@ export function ApiKeyActions(props: ApiKeyActionsProps): JSX.Element {
 
   async function copyKey() {
     if (props.readonly) return;
-    let key = revealedKey();
+    let key = revealedKey;
     setIsLoading(true);
     setErrorMessage("");
     const copiedKey = await settle(async () => {
@@ -89,14 +89,14 @@ export function ApiKeyActions(props: ApiKeyActionsProps): JSX.Element {
       return;
     }
     setRevealedKey(copiedKey.value);
-    setIsTemporarilyRevealed(!isRevealed());
+    setIsTemporarilyRevealed(!isRevealed);
     setCopied(true);
-    if (copyTimeout) clearTimeout(copyTimeout);
-    copyTimeout = setTimeout(() => {
+    if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    copyTimeoutRef.current = setTimeout(() => {
       setCopied(false);
       setIsTemporarilyRevealed(false);
-      if (!isRevealed()) setRevealedKey(null);
-      copyTimeout = null;
+      if (!isRevealed) setRevealedKey(null);
+      copyTimeoutRef.current = null;
     }, 2000);
   }
 
@@ -118,47 +118,49 @@ export function ApiKeyActions(props: ApiKeyActionsProps): JSX.Element {
     props.onDeleted(props.apiKey.id);
   }
 
-  onCleanup(() => {
-    if (copyTimeout) clearTimeout(copyTimeout);
-  });
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    };
+  }, []);
 
   return (
     <div>
-      <div class="flex flex-col gap-2.5">
-        <Show when={errorMessage()}>
-          <p class="text-xs text-destructive">{errorMessage()}</p>
-        </Show>
+      <div className="flex flex-col gap-2.5">
+        {(errorMessage && (<>
+          <p className="text-xs text-destructive">{errorMessage}</p>
+        </>))}
         <UiTooltip text={isKeyVisible() ? "Hide" : "Reveal"} disabled={props.readonly}>
           <button
             type="button"
-            disabled={isLoading() || props.readonly}
-            class={cn(
+            disabled={isLoading || props.readonly}
+            className={cn(
               "flex w-full cursor-pointer items-center gap-2 rounded-sm border border-border/60 bg-transparent px-2 py-2 text-left font-mono text-xs text-white outline-none transition-colors hover:bg-muted/30 disabled:cursor-default disabled:pointer-events-none disabled:opacity-50",
               isKeyVisible() ? "min-h-9" : "h-9"
             )}
             onClick={() => void revealKey()}
           >
-            <span class={`min-w-0 flex-1 pr-2 ${isKeyVisible() ? "break-all whitespace-normal" : "truncate whitespace-nowrap"}`}>
+            <span className={`min-w-0 flex-1 pr-2 ${isKeyVisible() ? "break-all whitespace-normal" : "truncate whitespace-nowrap"}`}>
               {displayKey()}
             </span>
             <UiIcon
               name={isKeyVisible() ? "i-lucide-eye-off" : "i-lucide-eye"}
-              class="size-4 shrink-0 text-muted-foreground"
+              className="size-4 shrink-0 text-muted-foreground"
             />
           </button>
         </UiTooltip>
 
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
             <UiTooltip text="Delete" disabled={props.readonly}>
               <UiButton
                 variant="outline"
                 size="icon-sm"
-                class="h-8 w-8"
+                className="h-8 w-8"
                 disabled={props.readonly}
                 onClick={() => setDeleteDialogOpen(true)}
               >
-                <UiIcon name="i-lucide-trash-2" class="size-4 text-destructive" />
+                <UiIcon name="i-lucide-trash-2" className="size-4 text-destructive" />
               </UiButton>
             </UiTooltip>
             <EditableApiKeyName
@@ -175,37 +177,37 @@ export function ApiKeyActions(props: ApiKeyActionsProps): JSX.Element {
           <UiButton
             variant="outline"
             size="sm"
-            class="h-8"
-            disabled={isLoading() || props.readonly}
+            className="h-8"
+            disabled={isLoading || props.readonly}
             onClick={() => void copyKey()}
           >
-            <UiIcon name={copied() ? "i-lucide-check" : "i-lucide-copy"} class="size-4" />
-            {copied() ? "Copied" : "Copy"}
+            <UiIcon name={copied ? "i-lucide-check" : "i-lucide-copy"} className="size-4" />
+            {copied ? "Copied" : "Copy"}
           </UiButton>
         </div>
       </div>
 
       <UiDialog
-        open={deleteDialogOpen()}
+        open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
         ui={{ content: "sm:max-w-[400px]" }}
         content={
           <>
-            <div class="space-y-1.5 pr-6">
-              <h2 class="text-lg font-semibold leading-none tracking-tight">Delete API Key</h2>
-              <p class="text-sm text-muted-foreground">
-                Delete <strong class="font-semibold text-foreground">{props.apiKey.name ?? ""}</strong> — this cannot be undone.
+            <div className="space-y-1.5 pr-6">
+              <h2 className="text-lg font-semibold leading-none tracking-tight">Delete API Key</h2>
+              <p className="text-sm text-muted-foreground">
+                Delete <strong className="font-semibold text-foreground">{props.apiKey.name ?? ""}</strong> — this cannot be undone.
               </p>
             </div>
-            <Show when={errorMessage()}>
-              <p class="text-sm text-destructive">{errorMessage()}</p>
-            </Show>
-            <div class="flex justify-end gap-2">
+            {(errorMessage && (<>
+              <p className="text-sm text-destructive">{errorMessage}</p>
+            </>))}
+            <div className="flex justify-end gap-2">
               <UiButton variant="outline" size="sm" onClick={() => setDeleteDialogOpen(false)}>
                 Cancel
               </UiButton>
-              <UiButton variant="destructive" size="sm" disabled={isDeleting()} onClick={() => void deleteKey()}>
-                {isDeleting() ? "Deleting..." : "Delete"}
+              <UiButton variant="destructive" size="sm" disabled={isDeleting} onClick={() => void deleteKey()}>
+                {isDeleting ? "Deleting..." : "Delete"}
               </UiButton>
             </div>
           </>

@@ -1,4 +1,4 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
+import { useState } from "react";
 import type { ActionResult } from "~/lib/api-types";
 import { COMMON_HEADER_NAMES } from "~/lib/headers";
 import { parseUrl, settle } from "~/lib/settle";
@@ -31,20 +31,20 @@ export interface CustomProviderSetupProps {
   onCancel: () => void;
 }
 
-export function CustomProviderSetup(props: CustomProviderSetupProps): JSX.Element {
-  const [step, setStep] = createSignal(1);
-  const [busy, setBusy] = createSignal("");
-  const [errorMessage, setErrorMessage] = createSignal("");
-  const [providerCreated, setProviderCreated] = createSignal(false);
-  const [name, setName] = createSignal("");
-  const [baseUrl, setBaseUrl] = createSignal("");
-  const [headers, setHeaders] = createSignal<HeaderRow[]>([{ key: "", value: "" }]);
-  const [apiKey, setApiKey] = createSignal("");
-  const [models, setModels] = createSignal<ModelRow[]>([{ model: "", alias: "", aliased: false }]);
-  const [synced, setSynced] = createSignal(false);
+export function CustomProviderSetup(props: CustomProviderSetupProps) {
+  const [step, setStep] = useState(1);
+  const [busy, setBusy] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [providerCreated, setProviderCreated] = useState(false);
+  const [name, setName] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [headers, setHeaders] = useState<HeaderRow[]>([{ key: "", value: "" }]);
+  const [apiKey, setApiKey] = useState("");
+  const [models, setModels] = useState<ModelRow[]>([{ model: "", alias: "", aliased: false }]);
+  const [synced, setSynced] = useState(false);
 
   const host = () => {
-    const parsed = parseUrl(baseUrl().trim());
+    const parsed = parseUrl(baseUrl.trim());
     return parsed ? parsed.hostname.toLowerCase().replace(/^www\./, "") : "";
   };
 
@@ -65,9 +65,9 @@ export function CustomProviderSetup(props: CustomProviderSetupProps): JSX.Elemen
       .slice(0, 32)
       .replace(/-+$/, "");
 
-  const canCreate = () => name().trim() !== "" && baseUrl().trim() !== "" && /^[a-z]/.test(slug());
-  const filledModels = () => models().filter((row) => row.model.trim() !== "");
-  const saving = () => busy() === "create" || busy() === "connect" || busy() === "models";
+  const canCreate = () => name.trim() !== "" && baseUrl.trim() !== "" && /^[a-z]/.test(slug());
+  const filledModels = () => models.filter((row) => row.model.trim() !== "");
+  const saving = () => busy === "create" || busy === "connect" || busy === "models";
 
   function updateHeaders(next: HeaderRow[]) {
     for (let index = next.length - 2; index >= 0; index -= 1) {
@@ -92,7 +92,7 @@ export function CustomProviderSetup(props: CustomProviderSetupProps): JSX.Elemen
   function setAlias(row: ModelRow, value: string) {
     row.alias = value;
     row.aliased = value !== "";
-    setModels([...models()]);
+    setModels([...models]);
   }
 
   function run(action: () => Promise<ActionResult<unknown>>, key: string): Promise<boolean> {
@@ -115,7 +115,7 @@ export function CustomProviderSetup(props: CustomProviderSetupProps): JSX.Elemen
 
   function headersPayload(): Record<string, string> {
     const result: Record<string, string> = {};
-    for (const row of headers()) {
+    for (const row of headers) {
       const key = row.key.trim();
       const value = row.value.trim();
       if (key && value) result[key] = value;
@@ -124,13 +124,13 @@ export function CustomProviderSetup(props: CustomProviderSetupProps): JSX.Elemen
   }
 
   async function ensureProvider(): Promise<boolean> {
-    if (providerCreated()) return true;
+    if (providerCreated) return true;
     const ok = await run(
       () =>
         api.customProviders.create({
           slug: slug(),
-          name: name().trim(),
-          baseUrl: baseUrl().trim(),
+          name: name.trim(),
+          baseUrl: baseUrl.trim(),
           extraHeaders: headersPayload(),
         }),
       "create"
@@ -144,9 +144,9 @@ export function CustomProviderSetup(props: CustomProviderSetupProps): JSX.Elemen
     setErrorMessage("");
     const preview = await settle(() =>
       api.customProviders.previewModels({
-        baseUrl: baseUrl().trim(),
+        baseUrl: baseUrl.trim(),
         extraHeaders: headersPayload(),
-        token: apiKey().trim() || undefined,
+        token: apiKey.trim() || undefined,
       })
     );
     setBusy("");
@@ -171,7 +171,7 @@ export function CustomProviderSetup(props: CustomProviderSetupProps): JSX.Elemen
   }
 
   async function finish() {
-    const token = apiKey().trim();
+    const token = apiKey.trim();
     if (!token) {
       setErrorMessage("API key is required.");
       return;
@@ -192,16 +192,16 @@ export function CustomProviderSetup(props: CustomProviderSetupProps): JSX.Elemen
 
   function back() {
     setErrorMessage("");
-    if (step() === 1) {
+    if (step === 1) {
       props.onCancel();
       return;
     }
-    setStep(step() - 1);
+    setStep(step - 1);
   }
 
   function next() {
     setErrorMessage("");
-    if (step() === 1) {
+    if (step === 1) {
       if (!canCreate()) {
         setErrorMessage("Name and a valid base URL are required.");
         return;
@@ -213,139 +213,132 @@ export function CustomProviderSetup(props: CustomProviderSetupProps): JSX.Elemen
   }
 
   return (
-    <div class="flex min-h-0 flex-1 flex-col gap-4">
-      <div class="flex items-center justify-center py-2">
-        <For each={Array.from({ length: STEP_COUNT }, (_, index) => index + 1)}>
-          {(stepNumber) => (
-            <div class="flex items-center">
-              <div
-                class={cn(
-                  "flex h-8 w-8 items-center justify-center rounded-full text-sm font-medium transition-colors",
-                  step() >= stepNumber ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-                )}
-              >
-                <Show when={step() > stepNumber} fallback={stepNumber}>
-                  <UiIcon name="i-lucide-check" class="size-4" />
-                </Show>
-              </div>
-              <Show when={stepNumber < STEP_COUNT}>
-                <div class={cn("h-px w-10 transition-colors", step() > stepNumber ? "bg-primary" : "bg-border")} />
-              </Show>
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex items-center justify-center py-2">
+        {Array.from({ length: STEP_COUNT }, (_, index) => index + 1).map((stepNumber) => (
+          <div key={stepNumber} className="flex items-center">
+            <div
+              className={cn(
+                "flex h-8 w-8 items-center justify-center rounded-full text-sm font-medium transition-colors",
+                step >= stepNumber ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+              )}
+            >
+              {step > stepNumber ? <UiIcon name="i-lucide-check" className="size-4" /> : stepNumber}
             </div>
-          )}
-        </For>
+            {stepNumber < STEP_COUNT && (
+              <div className={cn("h-px w-10 transition-colors", step > stepNumber ? "bg-primary" : "bg-border")} />
+            )}
+          </div>
+        ))}
       </div>
 
-      <div class="min-h-0 flex-1 space-y-4 overflow-y-auto">
-        <Show when={errorMessage()}>
-          <div class="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {errorMessage()}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        {errorMessage && (
+          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {errorMessage}
           </div>
-        </Show>
+        )}
 
-        <Show when={step() === 1}>
-          <div class="space-y-4">
-            <label class="grid gap-1.5">
-              <span class={LABEL_CLASS}>
-                Name <span aria-hidden="true" class="text-destructive">*</span>
+        {step === 1 && (
+          <div className="space-y-4">
+            <label className="grid gap-1.5">
+              <span className={LABEL_CLASS}>
+                Name <span aria-hidden="true" className="text-destructive">*</span>
               </span>
               <input
-                value={name()}
-                class={INPUT_CLASS}
+                value={name}
+                className={INPUT_CLASS}
                 placeholder="My vLLM"
-                onInput={(event) => setName(event.currentTarget.value)}
+                onChange={(event) => setName(event.currentTarget.value)}
               />
             </label>
-            <label class="grid gap-1.5">
-              <span class={LABEL_CLASS}>
-                Base URL <span aria-hidden="true" class="text-destructive">*</span>
+            <label className="grid gap-1.5">
+              <span className={LABEL_CLASS}>
+                Base URL <span aria-hidden="true" className="text-destructive">*</span>
               </span>
               <input
-                value={baseUrl()}
-                class={cn(INPUT_CLASS, "font-mono")}
+                value={baseUrl}
+                className={cn(INPUT_CLASS, "font-mono")}
                 placeholder="https://vllm.example.com/v1"
-                onInput={(event) => setBaseUrl(event.currentTarget.value)}
+                onChange={(event) => setBaseUrl(event.currentTarget.value)}
               />
             </label>
-            <div class="grid gap-2">
-              <span class={LABEL_CLASS}>Headers</span>
-              <For each={headers()}>
-                {(header, index) => (
-                  <div class="flex items-center gap-2">
+            <div className="grid gap-2">
+              <span className={LABEL_CLASS}>Headers</span>
+              {headers.map((header, index) => (
+                  <div key={index} className="flex items-center gap-2">
                     <input
                       value={header.key}
-                      class={cn(INPUT_CLASS, "flex-1")}
+                      className={cn(INPUT_CLASS, "flex-1")}
                       list="custom-provider-header-names"
                       placeholder="Header"
-                      onInput={(event) => {
-                        const next = [...headers()];
-                        const row = next[index()];
+                      onChange={(event) => {
+                        const next = [...headers];
+                        const row = next[index];
                         if (row) row.key = event.currentTarget.value;
                         updateHeaders(next);
                       }}
                     />
                     <input
                       value={header.value}
-                      class={cn(INPUT_CLASS, "flex-1")}
+                      className={cn(INPUT_CLASS, "flex-1")}
                       placeholder="Value"
-                      onInput={(event) => {
-                        const next = [...headers()];
-                        const row = next[index()];
+                      onChange={(event) => {
+                        const next = [...headers];
+                        const row = next[index];
                         if (row) row.value = event.currentTarget.value;
                         updateHeaders(next);
                       }}
                     />
                   </div>
-                )}
-              </For>
+              ))}
               <datalist id="custom-provider-header-names">
-                <For each={COMMON_HEADER_NAMES}>{(headerName) => <option value={headerName} />}</For>
+                {COMMON_HEADER_NAMES.map((headerName) => <option key={headerName} value={headerName} />)}
               </datalist>
             </div>
           </div>
-        </Show>
+        )}
 
-        <Show when={step() === 2}>
-          <div class="space-y-3">
-            <label class="grid gap-1.5">
-              <span class={LABEL_CLASS}>
-                API key <span aria-hidden="true" class="text-destructive">*</span>
+        {step === 2 && (
+          <div className="space-y-3">
+            <label className="grid gap-1.5">
+              <span className={LABEL_CLASS}>
+                API key <span aria-hidden="true" className="text-destructive">*</span>
               </span>
               <input
-                value={apiKey()}
+                value={apiKey}
                 type="password"
-                class={cn(INPUT_CLASS, "font-mono")}
+                className={cn(INPUT_CLASS, "font-mono")}
                 placeholder="sk-..."
-                onInput={(event) => setApiKey(event.currentTarget.value)}
+                onChange={(event) => setApiKey(event.currentTarget.value)}
               />
             </label>
-            <div class="grid gap-2">
-              <div class="flex items-center justify-between">
-                <span class={LABEL_CLASS}>Models ({filledModels().length})</span>
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between">
+                <span className={LABEL_CLASS}>Models ({filledModels().length})</span>
                 <UiTooltip text="Refresh">
                   <UiButton
                     size="icon-sm"
                     variant="outline"
-                    disabled={busy() === "sync" || baseUrl().trim() === ""}
+                    disabled={busy === "sync" || baseUrl.trim() === ""}
                     onClick={() => void syncModels()}
                   >
-                    <UiIcon name="i-lucide-refresh-cw" class={cn("size-4", busy() === "sync" && "animate-spin")} />
+                    <UiIcon name="i-lucide-refresh-cw" className={cn("size-4", busy === "sync" && "animate-spin")} />
                   </UiButton>
                 </UiTooltip>
               </div>
-              <For each={models()}>
-                {(row) => (
-                  <div class="flex items-center gap-2">
+              {models.map((row, rowIndex) => (
+                  <div key={rowIndex} className="flex items-center gap-2">
                     <input
                       value={row.model}
-                      class={cn(INPUT_CLASS, "flex-1 font-mono")}
+                      className={cn(INPUT_CLASS, "flex-1 font-mono")}
                       placeholder="model"
-                      onInput={(event) => {
+                      onChange={(event) => {
                         row.model = event.currentTarget.value;
-                        updateModels([...models()]);
+                        updateModels([...models]);
                       }}
                     />
-                    <div class="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1">
                       <ModelAliasSelect
                         modelValue={row.alias}
                         defaultId={row.model}
@@ -353,30 +346,29 @@ export function CustomProviderSetup(props: CustomProviderSetupProps): JSX.Elemen
                       />
                     </div>
                   </div>
-                )}
-              </For>
-              <Show when={synced()}>
-                <p class="text-xs text-muted-foreground">Synced {filledModels().length} model(s).</p>
-              </Show>
+              ))}
+              {synced && (
+                <p className="text-xs text-muted-foreground">Synced {filledModels().length} model(s).</p>
+              )}
             </div>
           </div>
-        </Show>
+        )}
       </div>
 
-      <div class="flex flex-row items-center justify-between gap-2">
-        <UiButton type="button" variant="ghost" disabled={busy() !== ""} onClick={back}>
-          <UiIcon name="i-lucide-arrow-left" class="size-4" />
+      <div className="flex flex-row items-center justify-between gap-2">
+        <UiButton type="button" variant="ghost" disabled={busy !== ""} onClick={back}>
+          <UiIcon name="i-lucide-arrow-left" className="size-4" />
           Back
         </UiButton>
         <UiButton
           type="button"
           variant="ghost"
-          class="ml-auto"
-          disabled={busy() !== "" || (step() === 1 && !canCreate()) || (step() === 2 && apiKey().trim() === "")}
+          className="ml-auto"
+          disabled={busy !== "" || (step === 1 && !canCreate()) || (step === 2 && apiKey.trim() === "")}
           onClick={next}
         >
-          {step() === 1 ? "Next" : saving() ? "Saving…" : "Finish"}
-          <UiIcon name="i-lucide-arrow-right" class="size-4" />
+          {step === 1 ? "Next" : saving() ? "Saving…" : "Finish"}
+          <UiIcon name="i-lucide-arrow-right" className="size-4" />
         </UiButton>
       </div>
     </div>

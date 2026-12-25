@@ -1,9 +1,8 @@
-import type { Accessor } from "solid-js";
 import { Effect } from "effect";
 import { failureText, settle } from "~/lib/settle";
 import type { ProviderDetailData, QuotaProviderKey } from "~/lib/api-types";
 import { api } from "~/api";
-import { quotaStore } from "~/lib/quota-store";
+import { quotaStore, setErrorById, setLoadingById, setQuotaById, useQuotaStore } from "~/lib/quota-store";
 
 type Account = ProviderDetailData["accounts"][number];
 
@@ -19,19 +18,14 @@ type RefreshOptions = {
 };
 
 export interface QuotaMonitorOptions {
-  accounts: Accessor<Account[]>;
-  quotaCapableAccounts: Accessor<Account[]>;
+  accounts: Account[];
+  quotaCapableAccounts: Account[];
   toQuotaProvider: (provider: string) => QuotaProviderKey | null;
   shouldQueueAccount?: (account: Account) => boolean;
 }
 
-export function createQuotaMonitor(options: QuotaMonitorOptions) {
-  const quotaById = quotaStore.quotaById;
-  const errorById = quotaStore.errorById;
-  const loadingById = quotaStore.loadingById;
-  const setQuotaById = quotaStore.setQuotaById;
-  const setErrorById = quotaStore.setErrorById;
-  const setLoadingById = quotaStore.setLoadingById;
+export function useQuotaMonitor(options: QuotaMonitorOptions) {
+  const quotaSnapshot = useQuotaStore();
 
   let queueRunId = 0;
   let runInFlight: Promise<void> | null = null;
@@ -50,7 +44,7 @@ export function createQuotaMonitor(options: QuotaMonitorOptions) {
   }
 
   function pruneQuotaState() {
-    const accountIds = new Set(options.accounts().map((account) => account.id));
+    const accountIds = new Set(options.accounts.map((account) => account.id));
     setErrorById((current) => Object.fromEntries(Object.entries(current).filter(([accountId]) => accountIds.has(accountId))));
     setLoadingById((current) => Object.fromEntries(Object.entries(current).filter(([accountId]) => accountIds.has(accountId))));
     for (const accountId of loadingRun.keys()) {
@@ -61,10 +55,10 @@ export function createQuotaMonitor(options: QuotaMonitorOptions) {
   async function loadAccountQuota(account: Account, loadOptions: LoadOptions = {}) {
     const { refreshExisting = false, forceRefresh = false, runId } = loadOptions;
     const provider = options.toQuotaProvider(account.provider);
-    if (!provider || (loadingById()[account.id] && !forceRefresh)) return;
-    if (quotaById()[account.id] && !refreshExisting) return;
+    if (!provider || (quotaStore.loadingById[account.id] && !forceRefresh)) return;
+    if (quotaStore.quotaById[account.id] && !refreshExisting) return;
 
-    const hadQuota = Boolean(quotaById()[account.id]);
+    const hadQuota = Boolean(quotaStore.quotaById[account.id]);
     setQuotaLoading(account.id, true);
     setErrorById((current) => ({ ...current, [account.id]: "" }));
 
@@ -82,7 +76,7 @@ export function createQuotaMonitor(options: QuotaMonitorOptions) {
   }
 
   async function runQuotaQueue(
-    accounts = options.quotaCapableAccounts(),
+    accounts = options.quotaCapableAccounts,
     refreshOptions: RefreshOptions | boolean = {}
   ) {
     const normalizedOptions = typeof refreshOptions === "boolean" ? { refreshExisting: refreshOptions } : refreshOptions;
@@ -93,14 +87,14 @@ export function createQuotaMonitor(options: QuotaMonitorOptions) {
     const run = async () => {
       const queueableAccounts = accounts.filter((account) => options.shouldQueueAccount?.(account) ?? true);
       const accountsToFetch = queueableAccounts.filter((account) => {
-        if (loadingById()[account.id]) return false;
-        if (quotaById()[account.id] && !refreshExisting) return false;
+        if (quotaStore.loadingById[account.id]) return false;
+        if (quotaStore.quotaById[account.id] && !refreshExisting) return false;
         return Boolean(options.toQuotaProvider(account.provider));
       });
 
       if (accountsToFetch.length === 0) return;
 
-      const hadQuota = Object.fromEntries(accountsToFetch.map((account) => [account.id, Boolean(quotaById()[account.id])]));
+      const hadQuota = Object.fromEntries(accountsToFetch.map((account) => [account.id, Boolean(quotaStore.quotaById[account.id])]));
       loadingAccountIds = accountsToFetch.map((account) => account.id);
       accountsToFetch.forEach((account) => {
         loadingRun.set(account.id, runId);
@@ -139,8 +133,8 @@ export function createQuotaMonitor(options: QuotaMonitorOptions) {
 
       if (runId !== queueRunId) return;
 
-      const nextQuota = { ...quotaById() };
-      const nextError = { ...errorById() };
+      const nextQuota = { ...quotaStore.quotaById };
+      const nextError = { ...quotaStore.errorById };
 
       for (const providerResult of providerResults) {
         if (!providerResult.ok) {
@@ -184,9 +178,9 @@ export function createQuotaMonitor(options: QuotaMonitorOptions) {
   }
 
   return {
-    quotaById,
-    errorById,
-    loadingById,
+    quotaById: quotaSnapshot.quotaById,
+    errorById: quotaSnapshot.errorById,
+    loadingById: quotaSnapshot.loadingById,
     cancelQuotaQueue,
     loadAccountQuota,
     pruneQuotaState,

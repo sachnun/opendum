@@ -1,14 +1,14 @@
-import { createMemo, type JSX } from "solid-js";
-import { useSearchParams } from "@solidjs/router";
+import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
 import { PROVIDER_ACCOUNT_DEFINITIONS } from "@opendum/providers/provider-accounts";
 import { compareText } from "@opendum/models/compare";
 import { AddAccountDialog } from "~/components/account/AddAccountDialog";
 import { ProviderOverviewCard } from "~/components/account/ProviderOverviewCard";
 import { DataNotice } from "~/components/common/DataNotice";
 import { api } from "~/api";
-import { isAuditMode } from "~/lib/audit";
+import { useIsAuditMode } from "~/lib/audit";
 import { dataKeys } from "~/lib/data-keys";
-import { createQuery } from "~/lib/query";
 
 const PROVIDER_AVAILABILITY_ORDER = { active: 0, inactive: 1 } as const;
 const PROVIDER_STATUS_ORDER = { error: 0, warning: 1, normal: 2 } as const;
@@ -27,95 +27,98 @@ const EMPTY_PROVIDER_SUMMARY = {
   },
 };
 
-export function AccountsPage(): JSX.Element {
-  const [searchParams] = useSearchParams<{ redirect?: string }>();
-  const overviewQuery = createQuery(dataKeys.accountsOverview, () => api.accounts.overview());
-  const customProvidersQuery = createQuery(dataKeys.customProviders, () => api.customProviders.list(), { defaultValue: [] });
+export function AccountsPage() {
+  const searchParams = useSearch({ strict: false }) as { redirect?: string };
+  const auditMode = useIsAuditMode();
+  const overviewQuery = useQuery({
+    queryKey: dataKeys.accountsOverview,
+    queryFn: () => api.accounts.overview(),
+  });
+  const customProvidersQuery = useQuery({
+    queryKey: dataKeys.customProviders,
+    queryFn: () => api.customProviders.list(),
+    initialData: [],
+  });
 
-  const customList = () => customProvidersQuery.data() ?? [];
-  const summaries = () => overviewQuery.data()?.summaries ?? null;
-  const pinnedProviders = createMemo(() => new Set(overviewQuery.data()?.pinnedProviders ?? []));
+  const customList = customProvidersQuery.data ?? [];
+  const summaries = overviewQuery.data?.summaries ?? null;
+  const pinnedProviders = new Set(overviewQuery.data?.pinnedProviders ?? []);
 
-  const customProviderEntries = createMemo(() =>
-    customList().map((provider) => ({ key: provider.slug, slug: provider.slug, label: provider.name }))
-  );
-  const providerEntries = createMemo(() => [
+  const customProviderEntries = customList.map((provider) => ({ key: provider.slug, slug: provider.slug, label: provider.name }));
+  const providerEntries = [
     ...PROVIDER_ACCOUNT_DEFINITIONS.map((definition) => ({
       key: definition.key as string,
       slug: definition.slug,
       label: definition.label,
     })),
-    ...customProviderEntries(),
-  ]);
+    ...customProviderEntries,
+  ];
 
-  const sortedProviders = createMemo(() =>
-    [...providerEntries()].sort((a, b) => {
-      const aPinned = pinnedProviders().has(a.key) ? 0 : 1;
-      const bPinned = pinnedProviders().has(b.key) ? 0 : 1;
-      const aSummary = summaries()?.[a.key];
-      const bSummary = summaries()?.[b.key];
-      const aAvailability = (aSummary?.active ?? 0) > 0 ? "active" : "inactive";
-      const bAvailability = (bSummary?.active ?? 0) > 0 ? "active" : "inactive";
-      const aIndicator = aSummary?.indicator ?? "normal";
-      const bIndicator = bSummary?.indicator ?? "normal";
-      const aConnected = summaries()?.[a.key]?.connected ?? 0;
-      const bConnected = summaries()?.[b.key]?.connected ?? 0;
+  const sortedProviders = [...providerEntries].sort((a, b) => {
+    const aPinned = pinnedProviders.has(a.key) ? 0 : 1;
+    const bPinned = pinnedProviders.has(b.key) ? 0 : 1;
+    const aSummary = summaries?.[a.key];
+    const bSummary = summaries?.[b.key];
+    const aAvailability = (aSummary?.active ?? 0) > 0 ? "active" : "inactive";
+    const bAvailability = (bSummary?.active ?? 0) > 0 ? "active" : "inactive";
+    const aIndicator = aSummary?.indicator ?? "normal";
+    const bIndicator = bSummary?.indicator ?? "normal";
+    const aConnected = summaries?.[a.key]?.connected ?? 0;
+    const bConnected = summaries?.[b.key]?.connected ?? 0;
 
-      return (
-        aPinned - bPinned ||
-        PROVIDER_AVAILABILITY_ORDER[aAvailability] - PROVIDER_AVAILABILITY_ORDER[bAvailability] ||
-        PROVIDER_STATUS_ORDER[aIndicator] - PROVIDER_STATUS_ORDER[bIndicator] ||
-        bConnected - aConnected ||
-        compareText(a.label, b.label)
-      );
-    })
-  );
+    return (
+      aPinned - bPinned ||
+      PROVIDER_AVAILABILITY_ORDER[aAvailability] - PROVIDER_AVAILABILITY_ORDER[bAvailability] ||
+      PROVIDER_STATUS_ORDER[aIndicator] - PROVIDER_STATUS_ORDER[bIndicator] ||
+      bConnected - aConnected ||
+      compareText(a.label, b.label)
+    );
+  });
 
   function providerSummary(provider: string) {
-    return summaries()?.[provider] ?? null;
+    return summaries?.[provider] ?? null;
   }
 
   function refreshOverview() {
-    void overviewQuery.refresh();
-    void customProvidersQuery.refresh();
+    void overviewQuery.refetch();
+    void customProvidersQuery.refetch();
   }
 
-  const redirectTarget = createMemo(() => {
-    const redirect = searchParams.redirect;
-    return typeof redirect === "string" && redirect.startsWith("/") && !redirect.startsWith("//") ? redirect : null;
-  });
+  const redirect = searchParams.redirect;
+  const redirectTarget =
+    typeof redirect === "string" && redirect.startsWith("/") && !redirect.startsWith("//") ? redirect : null;
 
-  if (typeof window !== "undefined") {
-    const target = redirectTarget();
-    if (target) window.location.replace(target);
-  }
+  useEffect(() => {
+    if (redirectTarget) window.location.replace(redirectTarget);
+  }, [redirectTarget]);
 
   return (
-    <div class="space-y-6">
-      <div class="web-header-divider">
-        <div class="flex min-h-9 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 class="inline-flex min-h-9 items-center gap-2 text-xl font-semibold">Provider Accounts</h2>
-          <div class="flex w-full items-center sm:w-auto">
+    <div className="space-y-6">
+      <div className="web-header-divider">
+        <div className="flex min-h-9 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="inline-flex min-h-9 items-center gap-2 text-xl font-semibold">Provider Accounts</h2>
+          <div className="flex w-full items-center sm:w-auto">
             <AddAccountDialog
-              readonly={isAuditMode()}
+              readonly={auditMode}
               triggerClass="flex-1 sm:w-auto sm:flex-none"
               onConnected={refreshOverview}
-              onCustomCreated={() => void customProvidersQuery.refresh()}
+              onCustomCreated={() => void customProvidersQuery.refetch()}
             />
           </div>
         </div>
       </div>
 
-      <DataNotice error={overviewQuery.error()} />
-      {summaries() ? (
-        <div class="web-card-grid">
-          {sortedProviders().map((provider) => (
+      <DataNotice error={overviewQuery.error ?? undefined} />
+      {summaries ? (
+        <div className="web-card-grid">
+          {sortedProviders.map((provider) => (
             <ProviderOverviewCard
+              key={provider.key}
               provider={provider}
               summary={providerSummary(provider.key) ?? EMPTY_PROVIDER_SUMMARY}
-              pinned={pinnedProviders().has(provider.key)}
-              readonly={isAuditMode()}
-              onToggled={() => void overviewQuery.refresh()}
+              pinned={pinnedProviders.has(provider.key)}
+              readonly={auditMode}
+              onToggled={() => void overviewQuery.refetch()}
             />
           ))}
         </div>

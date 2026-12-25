@@ -1,6 +1,6 @@
-import { Dialog } from "@ark-ui/solid/dialog";
-import type { JSX } from "solid-js";
-import { Portal } from "solid-js/web";
+import { Dialog } from "@ark-ui/react/dialog";
+import { Portal } from "@ark-ui/react/portal";
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, SyntheticEvent } from "react";
 import { cn } from "~/lib/utils";
 
 type SheetSide = "top" | "right" | "bottom" | "left";
@@ -14,16 +14,16 @@ export interface UiSheetProps {
     overlay?: string;
     content?: string;
   };
-  overlayStyle?: JSX.CSSProperties;
-  contentStyle?: JSX.CSSProperties;
-  content?: JSX.Element;
-  children?: JSX.Element;
-  onOverlayClick?: (event: MouseEvent) => void;
-  onOverlayPointerDown?: (event: PointerEvent) => void;
-  onOverlayPointerMove?: (event: PointerEvent) => void;
-  onOverlayPointerUp?: (event: PointerEvent) => void;
-  onOverlayPointerCancel?: (event: PointerEvent) => void;
-  onContentPointerDownOutside?: (event: Event) => void;
+  overlayStyle?: CSSProperties;
+  contentStyle?: CSSProperties;
+  content?: ReactNode;
+  children?: ReactNode;
+  onOverlayClick?: (event: ReactMouseEvent) => void;
+  onOverlayPointerDown?: (event: ReactPointerEvent) => void;
+  onOverlayPointerMove?: (event: ReactPointerEvent) => void;
+  onOverlayPointerUp?: (event: ReactPointerEvent) => void;
+  onOverlayPointerCancel?: (event: ReactPointerEvent) => void;
+  onContentPointerDownOutside?: (event: SyntheticEvent) => void;
 }
 
 const sideClasses: Record<SheetSide, string> = {
@@ -35,7 +35,7 @@ const sideClasses: Record<SheetSide, string> = {
   left: "inset-y-0 left-0 h-full w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
 };
 
-export function UiSheet(props: UiSheetProps): JSX.Element {
+export function UiSheet(props: UiSheetProps) {
   return (
     <Dialog.Root
       open={props.open}
@@ -46,7 +46,7 @@ export function UiSheet(props: UiSheetProps): JSX.Element {
     >
       <Portal>
         <Dialog.Backdrop
-          class={cn(
+          className={cn(
             "fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
             props.ui?.overlay
           )}
@@ -59,7 +59,7 @@ export function UiSheet(props: UiSheetProps): JSX.Element {
         />
         <Dialog.Positioner>
           <Dialog.Content
-            class={cn(
+            className={cn(
               "fixed z-50 gap-4 border-border bg-background text-foreground shadow-lg outline-none transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500 data-[state=open]:animate-in data-[state=closed]:animate-out",
               sideClasses[props.side ?? "right"],
               props.ui?.content

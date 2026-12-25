@@ -1,4 +1,3 @@
-import { Show, type JSX } from "solid-js";
 import { UiIcon } from "~/components/ui/UiIcon";
 
 function messageOf(error: unknown): string {
@@ -12,18 +11,18 @@ function messageOf(error: unknown): string {
   return "The web app could not load live data.";
 }
 
-export function DataNotice(props: { error?: unknown }): JSX.Element {
+export function DataNotice(props: { error?: unknown }) {
+  if (!props.error) return null;
+
   return (
-    <Show when={props.error}>
-      <div class="relative w-full rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground" role="alert">
-        <div class="flex gap-3">
-          <UiIcon name="i-lucide-triangle-alert" class="mt-0.5 size-4 shrink-0 text-yellow-500" />
-          <div>
-            <p class="font-medium text-foreground">Unable to load live data</p>
-            <p class="mt-1 text-muted-foreground">{messageOf(props.error)}</p>
-          </div>
+    <div className="relative w-full rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground" role="alert">
+      <div className="flex gap-3">
+        <UiIcon name="i-lucide-triangle-alert" className="mt-0.5 size-4 shrink-0 text-yellow-500" />
+        <div>
+          <p className="font-medium text-foreground">Unable to load live data</p>
+          <p className="mt-1 text-muted-foreground">{messageOf(props.error)}</p>
         </div>
       </div>
-    </Show>
+    </div>
   );
 }

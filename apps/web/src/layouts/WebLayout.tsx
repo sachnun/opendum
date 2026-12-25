@@ -1,5 +1,6 @@
-import { createSignal, onCleanup, onMount, type JSX } from "solid-js";
-import { A, useLocation, useNavigate } from "@solidjs/router";
+import { useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { AccountStatusIndicator } from "~/components/account/AccountStatusIndicator";
 import { MaintainerAuditDialog } from "~/components/maintainer/MaintainerAuditDialog";
 import { ModelSearchPopover } from "~/components/model/ModelSearchPopover";
@@ -13,14 +14,14 @@ import { UiSheet } from "~/components/ui/UiSheet";
 import { UiTooltip } from "~/components/ui/UiTooltip";
 import { asButtonProps } from "~/components/ui/trigger";
 import { emptyCounts, emptySummary, familyCounts, toSummary, type ShellAccountSummary } from "~/lib/account-overview";
-import { auditUser, isAuditMode, refreshAfterAudit, syncMeFromQuery } from "~/lib/audit";
+import { useAuditUser, useIsAuditMode, refreshAfterAudit, syncMeFromQuery } from "~/lib/audit";
 import { signOut as endSession } from "~/lib/auth";
-import { createAnchorNavigation } from "~/lib/anchor-navigation";
-import { createMobileSidebar } from "~/lib/mobile-sidebar";
+import { useAnchorNavigation } from "~/lib/anchor-navigation";
+import { useMobileSidebar } from "~/lib/mobile-sidebar";
 import { dataKeys } from "~/lib/data-keys";
 import { invalidation } from "~/lib/invalidate";
 import { isSwitch, primaryNavigation, hrefOf, type NavItem, type NavSubItem, type ProviderAccountIndicator } from "~/lib/navigation";
-import { createQuery, queryEntry } from "~/lib/query";
+import { queryClient } from "~/lib/query-client";
 import { isHome, Routes } from "~/lib/routes";
 import { avatarUrl } from "~/lib/utils";
 import { useLiveEvent } from "~/lib/live-event";
@@ -34,36 +35,46 @@ import type { AccountOverviewData, MeData } from "~/lib/api-types";
 const PROVIDER_AVAILABILITY_ORDER = { active: 0, inactive: 1 } as const;
 const PROVIDER_STATUS_ORDER = { error: 0, warning: 1, normal: 2 } as const;
 
-export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
+export function WebLayout(props: { children?: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const sidebar = createMobileSidebar();
+  const sidebar = useMobileSidebar();
+  const auditMode = useIsAuditMode();
+  const auditUserValue = useAuditUser();
 
-  const [userMenuOpen, setUserMenuOpen] = createSignal(false);
-  const [modelSearchFocused, setModelSearchFocused] = createSignal(false);
-  const [auditDialogOpen, setAuditDialogOpen] = createSignal(false);
-  const [sharingEnabled, setSharingEnabled] = createSignal(false);
-  const [sharingUpdating, setSharingUpdating] = createSignal(false);
-  const [sharingDialog, setSharingDialog] = createSignal(false);
-  const [supportItemOpen, setSupportItemOpen] = createSignal<Record<string, boolean>>({ Tools: false });
-  const [pointMenuOpen, setPointMenuOpen] = createSignal(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [modelSearchFocused, setModelSearchFocused] = useState(false);
+  const [auditDialogOpen, setAuditDialogOpen] = useState(false);
+  const [sharingEnabled, setSharingEnabled] = useState(false);
+  const [sharingUpdating, setSharingUpdating] = useState(false);
+  const [sharingDialog, setSharingDialog] = useState(false);
+  const [supportItemOpen, setSupportItemOpen] = useState<Record<string, boolean>>({ Tools: false });
+  const [pointMenuOpen, setPointMenuOpen] = useState(false);
 
-  const meQuery = createQuery<MeData>(dataKeys.me, () => api.me.get(), {
-    defaultValue: { role: "user" as const, isMaintainer: false },
+  const meQuery = useQuery({
+    queryKey: dataKeys.me,
+    queryFn: () => api.me.get(),
+    initialData: { role: "user" as const, isMaintainer: false } as MeData,
   });
-  const customProvidersQuery = createQuery(dataKeys.customProviders, () => api.customProviders.list(), { defaultValue: [] });
-  const accountsOverviewEntry = () => queryEntry<AccountOverviewData>(dataKeys.accountsOverview);
-  const shellAccountsQuery = createQuery<ShellAccountSummary>(
-    dataKeys.shellAccounts,
-    async () => toSummary(accountsOverviewEntry()?.data() ?? (await api.accounts.ping())),
-    { defaultValue: emptySummary, immediate: false }
-  );
-  const shellFamilyCountsQuery = createQuery(dataKeys.shellModelFamilyCounts, async () => familyCounts(await api.models.familyCounts()), {
-    defaultValue: emptyCounts,
+  const customProvidersQuery = useQuery({
+    queryKey: dataKeys.customProviders,
+    queryFn: () => api.customProviders.list(),
+    initialData: [],
+  });
+  const shellAccountsQuery = useQuery<ShellAccountSummary>({
+    queryKey: dataKeys.shellAccounts,
+    queryFn: async () => toSummary(queryClient.getQueryData<AccountOverviewData>(dataKeys.accountsOverview) ?? (await api.accounts.ping())),
+    initialData: emptySummary,
+    enabled: false,
+  });
+  const shellFamilyCountsQuery = useQuery({
+    queryKey: dataKeys.shellModelFamilyCounts,
+    queryFn: async () => familyCounts(await api.models.familyCounts()),
+    initialData: emptyCounts,
   });
 
-  const me = () => meQuery.data() ?? null;
-  const customProviders = () => customProvidersQuery.data() ?? [];
+  const me = () => meQuery.data ?? null;
+  const customProviders = () => customProvidersQuery.data ?? [];
   const isMaintainer = () => me()?.isMaintainer ?? false;
   const pointBalance = () => me()?.points?.balance ?? 0;
   const formattedPointBalance = () => pointBalance().toLocaleString("en-US");
@@ -72,9 +83,9 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
   const userEmail = () => currentUser()?.email || "";
   const userImage = () => avatarUrl(currentUser()?.image || "");
   const userInitial = () => (currentUser()?.name?.[0] || "U").toUpperCase();
-  const auditUserLabel = () => auditUser()?.name || auditUser()?.email || "Audit user";
-  const auditUserEmail = () => auditUser()?.email || "";
-  const auditUserImage = () => avatarUrl(auditUser()?.image || "");
+  const auditUserLabel = () => auditUserValue?.name || auditUserValue?.email || "Audit user";
+  const auditUserEmail = () => auditUserValue?.email || "";
+  const auditUserImage = () => avatarUrl(auditUserValue?.image || "");
   const auditUserInitial = () => (auditUserLabel()[0] || "U").toUpperCase();
 
   const supportNavigation = (): NavItem[] => [
@@ -114,14 +125,14 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
     );
 
   const summary = (): ShellAccountSummary => {
-    const overview = accountsOverviewEntry()?.data();
-    return overview ? toSummary(overview) : (shellAccountsQuery.data() ?? emptySummary);
+    const overview = queryClient.getQueryData<AccountOverviewData>(dataKeys.accountsOverview);
+    return overview ? toSummary(overview) : (shellAccountsQuery.data ?? emptySummary);
   };
   const accountCounts = () => summary().accountCounts;
   const activeAccountCounts = () => summary().activeAccountCounts;
   const accountIndicators = () => summary().accountIndicators;
   const pinnedProviders = () => summary().pinnedProviders;
-  const modelFamilyCounts = () => shellFamilyCountsQuery.data() ?? emptyCounts;
+  const modelFamilyCounts = () => shellFamilyCountsQuery.data ?? emptyCounts;
 
   function customCounts<V>(counts: Record<string, V>): Record<string, V> {
     const result: Record<string, V> = {};
@@ -152,16 +163,16 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
   };
 
   const sheetContentStyle = () => {
-    if (sidebar.dragX() === 0) return undefined;
+    if (sidebar.dragX === 0) return undefined;
     return {
-      transform: `translateX(${sidebar.dragX()}px)`,
-      transition: sidebar.isDragging() ? "none" : undefined,
-    } as JSX.CSSProperties;
+      transform: `translateX(${sidebar.dragX}px)`,
+      transition: sidebar.isDragging ? "none" : undefined,
+    } as CSSProperties;
   };
 
   const sheetOverlayStyle = () => {
-    if (sidebar.dragX() === 0) return undefined;
-    return { opacity: Math.max(0.35, 1 - Math.abs(sidebar.dragX()) / 320) } as JSX.CSSProperties;
+    if (sidebar.dragX === 0) return undefined;
+    return { opacity: Math.max(0.35, 1 - Math.abs(sidebar.dragX) / 320) } as CSSProperties;
   };
 
   function isActive(href: string) {
@@ -178,18 +189,18 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
   }
 
   function supportOpen(item: NavItem) {
-    return !item.children?.length || supportItemOpen()[item.name] !== false;
+    return !item.children?.length || supportItemOpen[item.name] !== false;
   }
 
   function toggleSupport(item: NavItem) {
     if (!item.children?.length) return;
-    setSupportItemOpen({ ...supportItemOpen(), [item.name]: !supportOpen(item) });
+    setSupportItemOpen({ ...supportItemOpen, [item.name]: !supportOpen(item) });
   }
 
   function subActive(subItem: NavSubItem) {
     if (subItem.anchorId) {
-      const current = anchorNav.activeAnchorId();
-      return location.pathname === subItem.href && (current ? current === subItem.anchorId : location.hash === `#${subItem.anchorId}`);
+      const current = anchorNav.activeAnchorId;
+      return location.pathname === subItem.href && (current ? current === subItem.anchorId : location.hash === subItem.anchorId);
     }
     return location.pathname === subItem.href || location.pathname.startsWith(`${subItem.href}/`);
   }
@@ -225,24 +236,24 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
   }
 
   function toggleDisabled(subItem: NavSubItem) {
-    return isSwitch(subItem) && (isAuditMode() || sharingUpdating());
+    return isSwitch(subItem) && (auditMode || sharingUpdating);
   }
 
   async function updateSharing(enabled: boolean) {
-    if (isAuditMode() || sharingUpdating()) return;
+    if (auditMode || sharingUpdating) return;
 
     setSharingUpdating(true);
     const result = await api.sharing.update({ enabled });
     setSharingEnabled(result.enabled);
     const current = me();
-    if (current) meQuery.setData({ ...current, sharing: { enabled: result.enabled } });
+    if (current) queryClient.setQueryData<MeData>(dataKeys.me, { ...current, sharing: { enabled: result.enabled } });
     setSharingUpdating(false);
   }
 
   function toggleSharing() {
-    if (isAuditMode() || sharingUpdating()) return;
+    if (auditMode || sharingUpdating) return;
 
-    if (sharingEnabled()) {
+    if (sharingEnabled) {
       setSharingDialog(true);
       return;
     }
@@ -262,15 +273,15 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
         .map((subItem) => subItem.anchorId as string)
     );
 
-  const anchorNav = createAnchorNavigation({
-    anchorIds,
-    path: () => location.pathname,
-    hash: () => location.hash,
-    onNavigate: () => sidebar.closeMobileSidebar(),
+  const anchorNav = useAnchorNavigation({
+    anchorIds: anchorIds(),
+    path: location.pathname,
+    hash: location.hash,
+    onNavigate: () => sidebar.closeMobileSidebar,
   });
 
   function applyOverview(next: AccountOverviewData): void {
-    accountsOverviewEntry()?.setData(next);
+    queryClient.setQueryData(dataKeys.accountsOverview, next);
   }
 
   useLiveEvent("accounts", (data: AccountsData) => applyOverview(data.overview));
@@ -280,18 +291,16 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
   });
   useLiveEvent("models", (data: ModelsData) => invalidation.patchModels(data.list));
 
-  let stopStream: (() => void) | null = null;
-
-  onMount(() => {
+  useEffect(() => {
     syncMeFromQuery();
     setSharingEnabled(me()?.sharing?.enabled ?? false);
     const fallback = setTimeout(() => {
-      if (!accountsOverviewEntry()) void shellAccountsQuery.load();
+      if (!queryClient.getQueryData(dataKeys.accountsOverview)) void shellAccountsQuery.refetch();
     }, 0);
-    stopStream = startEventStream({
+    const stopStream = startEventStream({
       onPoints: (balance) => {
-        const current = me();
-        if (current) meQuery.setData({ ...current, points: { balance } });
+        const current = queryClient.getQueryData<MeData>(dataKeys.me);
+        if (current) queryClient.setQueryData<MeData>(dataKeys.me, { ...current, points: { balance } });
       },
       onAccounts: (data) => applyOverview(data.overview),
       onUsage: (data) => {
@@ -300,16 +309,16 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
       },
       onModels: (data) => invalidation.patchModels(data.list),
     });
-    onCleanup(() => clearTimeout(fallback));
-  });
 
-  onCleanup(() => {
-    sidebar.resetSwipe();
-    stopStream?.();
-  });
+    return () => {
+      clearTimeout(fallback);
+      sidebar.resetSwipe();
+      stopStream();
+    };
+  }, []);
 
   async function signOut() {
-    if (isAuditMode()) {
+    if (auditMode) {
       await api.maintainer.audit.stop();
       setUserMenuOpen(false);
       await refreshAfterAudit();
@@ -317,7 +326,7 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
     }
 
     await endSession();
-    navigate("/");
+    void navigate({ to: "/" });
   }
 
   function openAudit() {
@@ -330,54 +339,54 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
   }
 
   const BrandMark = () => (
-    <span class="relative flex h-2.5 w-2.5">
-      <span class="absolute inset-0 inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
-      <span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary" />
+    <span className="relative flex h-2.5 w-2.5">
+      <span className="absolute inset-0 inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
+      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary" />
     </span>
   );
 
   return (
-    <div class="min-h-svh bg-background text-foreground">
-      <div class="web-layout-frame relative mx-auto flex min-h-svh w-full md:max-w-screen-md lg:max-w-screen-lg xl:max-w-screen-xl 2xl:max-w-[118rem] min-[1920px]:max-w-[128rem]">
-        <aside class="sticky top-0 hidden border-r border-border bg-background md:flex md:h-svh md:w-60 md:shrink-0 md:flex-col">
-          <div class="flex h-16 items-center border-b border-border px-6">
-            <A href="/" class="inline-flex items-center gap-2.5">
+    <div className="min-h-svh bg-background text-foreground">
+      <div className="web-layout-frame relative mx-auto flex min-h-svh w-full md:max-w-screen-md lg:max-w-screen-lg xl:max-w-screen-xl 2xl:max-w-[118rem] min-[1920px]:max-w-[128rem]">
+        <aside className="sticky top-0 hidden border-r border-border bg-background md:flex md:h-svh md:w-60 md:shrink-0 md:flex-col">
+          <div className="flex h-16 items-center border-b border-border px-6">
+            <Link to="/" className="inline-flex items-center gap-2.5">
               <BrandMark />
-              <span class="inline-flex items-center gap-2 text-base font-semibold tracking-tight">
+              <span className="inline-flex items-center gap-2 text-base font-semibold tracking-tight">
                 Opendum
                 {isMaintainer() && (
-                  <span class="rounded-full border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none text-muted-foreground">
+                  <span className="rounded-full border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none text-muted-foreground">
                     dev
                   </span>
                 )}
               </span>
-            </A>
+            </Link>
           </div>
 
-          <div class="flex min-h-0 flex-1 flex-col px-3 py-4">
-            <nav class="scrollbar-none min-h-0 flex-1 overflow-y-auto pr-1">
-              <div class="space-y-1">
+          <div className="flex min-h-0 flex-1 flex-col px-3 py-4">
+            <nav className="scrollbar-none min-h-0 flex-1 overflow-y-auto pr-1">
+              <div className="space-y-1">
                 {navigation().map((item) => (
-                  <div class="space-y-1">
-                    <A
-                      href={item.href}
-                      class={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
+                  <div key={item.name} className="space-y-1">
+                    <Link to={item.href as never}
+                      className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
                         isActive(item.href) ? "text-foreground" : "text-muted-foreground hover:text-foreground/70"
                       }`}
                       onClick={(event) => anchorNav.handleNavClick(item, event)}
                     >
                       <UiIcon
                         name={item.icon}
-                        class={`size-4 ${isActive(item.href) ? "text-foreground" : "text-muted-foreground group-hover:text-foreground/70"}`}
+                        className={`size-4 ${isActive(item.href) ? "text-foreground" : "text-muted-foreground group-hover:text-foreground/70"}`}
                       />
                       {item.name}
-                    </A>
+                    </Link>
 
                     {item.children?.length ? (
-                      <div class="ml-6 space-y-1 border-l border-border/60 pl-3">
+                      <div className="ml-6 space-y-1 border-l border-border/60 pl-3">
                         {subItems(item).length > 0 ? (
                           subItems(item).map((subItem) => (
                             <SubItemLink
+                              key={hrefOf(subItem)}
                               item={item}
                               subItem={subItem}
                               subActive={subActive(subItem)}
@@ -386,13 +395,13 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                               activeByHref={activeByHref()}
                               indicatorByHref={indicatorByHref()}
                               modelsFor={modelsFor}
-                              sharingEnabled={sharingEnabled()}
+                              sharingEnabled={sharingEnabled}
                               toggleDisabled={toggleDisabled(subItem)}
                               toggleSharing={toggleSharing}
                             />
                           ))
                         ) : accountsItem(item) ? (
-                          <p class="min-h-6 px-2.5 py-1.5 text-[11px] text-muted-foreground">No pinned providers.</p>
+                          <p className="min-h-6 px-2.5 py-1.5 text-[11px] text-muted-foreground">No pinned providers.</p>
                         ) : null}
                       </div>
                     ) : null}
@@ -401,34 +410,33 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
               </div>
             </nav>
 
-            <div class="shrink-0">
-              <nav class="mt-4 space-y-1 border-t border-border/60 pt-4">
+            <div className="shrink-0">
+              <nav className="mt-4 space-y-1 border-t border-border/60 pt-4">
                 {supportNavigation().map((item) => (
-                  <div class="space-y-1">
+                  <div key={item.name} className="space-y-1">
                     {item.children?.length ? (
                       <button
                         type="button"
                         aria-expanded={supportOpen(item)}
-                        class={`group flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-all ${
+                        className={`group flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-all ${
                           supportActive(item) ? "text-foreground" : "text-muted-foreground hover:text-foreground/70"
                         }`}
                         onClick={() => toggleSupport(item)}
                       >
                         <UiIcon
                           name={item.icon}
-                          class={`size-4 ${supportActive(item) ? "text-foreground" : "text-muted-foreground group-hover:text-foreground/70"}`}
+                          className={`size-4 ${supportActive(item) ? "text-foreground" : "text-muted-foreground group-hover:text-foreground/70"}`}
                         />
-                        <span class="min-w-0 flex-1 truncate">{item.name}</span>
+                        <span className="min-w-0 flex-1 truncate">{item.name}</span>
                         <UiIcon
                           name="i-lucide-chevron-down"
-                          class={`size-3.5 transition-transform ${supportOpen(item) ? "rotate-0" : "-rotate-90"}`}
+                          className={`size-3.5 transition-transform ${supportOpen(item) ? "rotate-0" : "-rotate-90"}`}
                         />
                       </button>
                     ) : (
-                      <A
-                        href={item.href}
+                      <Link to={item.href as never}
                         aria-disabled={item.disabled ? true : undefined}
-                        class={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
+                        className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
                           item.disabled
                             ? "cursor-default text-muted-foreground/45"
                             : isActive(item.href)
@@ -439,7 +447,7 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                       >
                         <UiIcon
                           name={item.icon}
-                          class={`size-4 ${
+                          className={`size-4 ${
                             item.disabled
                               ? "text-muted-foreground/45"
                               : isActive(item.href)
@@ -448,23 +456,24 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                           }`}
                         />
                         {item.name}
-                      </A>
+                      </Link>
                     )}
 
                     {item.children?.length && supportOpen(item) ? (
-                      <div class="ml-6 space-y-1 border-l border-border/60 pl-3">
+                      <div className="ml-6 space-y-1 border-l border-border/60 pl-3">
                         {item.children.map((subItem) =>
                           subItem.disabled ? (
                             <div
-                              class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground/50"
+                              key={subItem.name}
+                              className="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground/50"
                               aria-disabled="true"
                             >
-                              <span class="flex min-w-0 items-center gap-2">
-                                <span class="truncate">{subItem.name}</span>
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="truncate">{subItem.name}</span>
                                 {subItem.tag && (
                                   <UiBadge
                                     variant="outline"
-                                    class="border-border/40 bg-muted/20 px-1.5 py-0 text-[10px] lowercase text-muted-foreground/60"
+                                    className="border-border/40 bg-muted/20 px-1.5 py-0 text-[10px] lowercase text-muted-foreground/60"
                                   >
                                     {subItem.tag}
                                   </UiBadge>
@@ -472,22 +481,21 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                               </span>
                             </div>
                           ) : (
-                            <A
-                              href={hrefOf(subItem)}
-                              class={`flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                            <Link key={subItem.name} to={hrefOf(subItem) as never}
+                              className={`flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
                                 subActive(subItem) ? "text-foreground" : "text-muted-foreground hover:text-foreground/70"
                               }`}
                               onClick={(event) => anchorNav.handleNavClick(subItem, event)}
                             >
-                              <span class="flex min-w-0 items-center gap-2">
-                                <span class="truncate">{subItem.name}</span>
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="truncate">{subItem.name}</span>
                                 {subItem.tag && (
-                                  <UiBadge variant="outline" class="px-1.5 py-0 text-[10px] lowercase">
+                                  <UiBadge variant="outline" className="px-1.5 py-0 text-[10px] lowercase">
                                     {subItem.tag}
                                   </UiBadge>
                                 )}
                               </span>
-                            </A>
+                            </Link>
                           )
                         )}
                       </div>
@@ -499,27 +507,27 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
           </div>
         </aside>
 
-        <div class="flex min-h-svh min-w-0 flex-1 flex-col">
-          <header class="sticky top-0 z-30 h-16 border-b border-border bg-background px-3 sm:px-6 lg:px-8">
-            <div class="flex h-full w-full items-center gap-3 md:gap-0">
-              <div class="flex min-w-0 items-center">
+        <div className="flex min-h-svh min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 h-16 border-b border-border bg-background px-3 sm:px-6 lg:px-8">
+            <div className="flex h-full w-full items-center gap-3 md:gap-0">
+              <div className="flex min-w-0 items-center">
                 <button
                   type="button"
-                  class="inline-flex size-11 cursor-pointer items-center justify-center text-foreground outline-none transition-colors hover:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:hidden"
+                  className="inline-flex size-11 cursor-pointer items-center justify-center text-foreground outline-none transition-colors hover:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:hidden"
                   onClick={sidebar.openMobileSidebar}
                 >
-                  <UiIcon name="i-lucide-menu" class="size-8" />
-                  <span class="sr-only">Toggle menu</span>
+                  <UiIcon name="i-lucide-menu" className="size-8" />
+                  <span className="sr-only">Toggle menu</span>
                 </button>
               </div>
 
-              <div class="min-w-0 flex-1">
+              <div className="min-w-0 flex-1">
                 <ModelSearchPopover onFocusChange={setModelSearchFocused} />
               </div>
 
-              <div class="flex items-center gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <UiPopover
-                  open={userMenuOpen()}
+                  open={userMenuOpen}
                   onOpenChange={setUserMenuOpen}
                   align="end"
                   sideOffset={8}
@@ -528,37 +536,37 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                     <button
                       {...asButtonProps(triggerProps)}
                       type="button"
-                      class="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-full px-1 transition-opacity hover:opacity-80"
+                      className="inline-flex h-10 cursor-pointer items-center justify-center gap-2 rounded-full px-1 transition-opacity hover:opacity-80"
                     >
-                      <span class="sr-only">Open account menu</span>
+                      <span className="sr-only">Open account menu</span>
                       <PointCoinIcon
-                        class={`size-6 shrink-0 text-foreground/85 drop-shadow-[0_0_0.35rem_rgba(255,255,255,0.18)] ${
-                          modelSearchFocused() ? "hidden sm:block" : ""
+                        className={`size-6 shrink-0 text-foreground/85 drop-shadow-[0_0_0.35rem_rgba(255,255,255,0.18)] ${
+                          modelSearchFocused ? "hidden sm:block" : ""
                         }`}
                       />
                       <span
-                        class={`select-none text-sm font-semibold tabular-nums text-foreground/85 ${
-                          modelSearchFocused() ? "hidden sm:inline" : ""
+                        className={`select-none text-sm font-semibold tabular-nums text-foreground/85 ${
+                          modelSearchFocused ? "hidden sm:inline" : ""
                         }`}
                       >
                         {formattedPointBalance()}
                       </span>
-                      <span class="relative flex size-8 shrink-0 select-none sm:ml-1">
-                        <span class="flex size-8 overflow-hidden rounded-full">
+                      <span className="relative flex size-8 shrink-0 select-none sm:ml-1">
+                        <span className="flex size-8 overflow-hidden rounded-full">
                           {userImage() ? (
-                            <img src={userImage()} alt="" class="aspect-square size-full" />
+                            <img src={userImage()} alt="" className="aspect-square size-full" />
                           ) : (
-                            <span class="flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground">
+                            <span className="flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground">
                               {userInitial()}
                             </span>
                           )}
                         </span>
-                        {isAuditMode() && (
-                          <span class="absolute -bottom-1 -left-1 flex size-5 overflow-hidden rounded-full border-2 border-background bg-muted ring-1 ring-border">
+                        {auditMode && (
+                          <span className="absolute -bottom-1 -left-1 flex size-5 overflow-hidden rounded-full border-2 border-background bg-muted ring-1 ring-border">
                             {auditUserImage() ? (
-                              <img src={auditUserImage()} alt="" class="aspect-square size-full" />
+                              <img src={auditUserImage()} alt="" className="aspect-square size-full" />
                             ) : (
-                              <span class="flex size-full items-center justify-center text-[9px] font-semibold text-muted-foreground">
+                              <span className="flex size-full items-center justify-center text-[9px] font-semibold text-muted-foreground">
                                 {auditUserInitial()}
                               </span>
                             )}
@@ -568,62 +576,62 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                     </button>
                   )}
                   content={
-                    <div class="w-64 max-w-[calc(100vw-2rem)] p-1">
-                      <div class="px-2 py-1.5 text-sm font-medium">
-                        <div class="flex flex-col">
-                          <span class="truncate">{userLabel()}</span>
-                          <span class="truncate text-xs text-muted-foreground">{userEmail()}</span>
+                    <div className="w-64 max-w-[calc(100vw-2rem)] p-1">
+                      <div className="px-2 py-1.5 text-sm font-medium">
+                        <div className="flex flex-col">
+                          <span className="truncate">{userLabel()}</span>
+                          <span className="truncate text-xs text-muted-foreground">{userEmail()}</span>
                         </div>
                       </div>
-                      {isAuditMode() && (
-                        <div class="mx-1 mt-1 mb-2 rounded-md border border-border/70 bg-muted/30 px-2 py-2 text-sm">
-                          <div class="space-y-0.5">
-                            <div class="flex items-center justify-between gap-2">
-                              <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Auditing</p>
+                      {auditMode && (
+                        <div className="mx-1 mt-1 mb-2 rounded-md border border-border/70 bg-muted/30 px-2 py-2 text-sm">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Auditing</p>
                               <UiTooltip text="Change" side="left" align="center">
                                 <button
                                   type="button"
                                   aria-label="Change"
-                                  class="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border/70 bg-background/80 text-muted-foreground shadow-xs outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                  className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border/70 bg-background/80 text-muted-foreground shadow-xs outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                                   onClick={openAudit}
                                 >
-                                  <UiIcon name="i-lucide-refresh-cw" class="size-3.5" />
+                                  <UiIcon name="i-lucide-refresh-cw" className="size-3.5" />
                                 </button>
                               </UiTooltip>
                             </div>
-                            <div class="min-w-0">
-                              <p class="truncate font-medium">{auditUserLabel()}</p>
-                              <p class="truncate text-xs text-muted-foreground">{auditUserEmail()}</p>
+                            <div className="min-w-0">
+                              <p className="truncate font-medium">{auditUserLabel()}</p>
+                              <p className="truncate text-xs text-muted-foreground">{auditUserEmail()}</p>
                             </div>
                           </div>
                         </div>
                       )}
-                      <div class="-mx-1 my-2 h-px bg-border" />
-                      <div class="space-y-1">
+                      <div className="-mx-1 my-2 h-px bg-border" />
+                      <div className="space-y-1">
                         <button
                           type="button"
-                          aria-expanded={pointMenuOpen()}
-                          class="group flex w-full cursor-pointer items-center gap-3 rounded-sm px-2 py-1.5 text-left text-sm font-medium text-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground"
-                          onClick={() => setPointMenuOpen(!pointMenuOpen())}
+                          aria-expanded={pointMenuOpen}
+                          className="group flex w-full cursor-pointer items-center gap-3 rounded-sm px-2 py-1.5 text-left text-sm font-medium text-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground"
+                          onClick={() => setPointMenuOpen(!pointMenuOpen)}
                         >
-                          <span class="min-w-0 flex-1">Points</span>
+                          <span className="min-w-0 flex-1">Points</span>
                           <UiIcon
                             name="i-lucide-chevron-down"
-                            class={`size-3.5 transition-transform ${pointMenuOpen() ? "rotate-0" : "-rotate-90"}`}
+                            className={`size-3.5 transition-transform ${pointMenuOpen ? "rotate-0" : "-rotate-90"}`}
                           />
                         </button>
-                        {pointMenuOpen() && (
-                          <div class="ml-3 space-y-1 border-l border-border/60 pl-3">
+                        {pointMenuOpen && (
+                          <div className="ml-3 space-y-1 border-l border-border/60 pl-3">
                             {["Topup", "Withdraw"].map((label) => (
                               <div
-                                class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground/50"
+                                className="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground/50"
                                 aria-disabled="true"
                               >
-                                <span class="flex min-w-0 items-center gap-2">
-                                  <span class="truncate">{label}</span>
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <span className="truncate">{label}</span>
                                   <UiBadge
                                     variant="outline"
-                                    class="border-border/40 bg-muted/20 px-1.5 py-0 text-[10px] lowercase text-muted-foreground/60"
+                                    className="border-border/40 bg-muted/20 px-1.5 py-0 text-[10px] lowercase text-muted-foreground/60"
                                   >
                                     soon
                                   </UiBadge>
@@ -633,10 +641,10 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                           </div>
                         )}
                       </div>
-                      {isMaintainer() && !isAuditMode() && (
+                      {isMaintainer() && !auditMode && (
                         <button
                           type="button"
-                          class="relative flex w-full cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground"
+                          className="relative flex w-full cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground"
                           onClick={openAudit}
                         >
                           Auditing
@@ -644,7 +652,7 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                       )}
                       <button
                         type="button"
-                        class="relative flex w-full cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground"
+                        className="relative flex w-full cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground"
                         onClick={() => void signOut()}
                       >
                         Sign out
@@ -656,15 +664,15 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
             </div>
           </header>
 
-          <main ref={anchorNav.setMainContent} class="flex-1">
-            <div class="w-full px-5 pb-8 pt-5 sm:px-6 lg:px-8">{props.children}</div>
+          <main ref={anchorNav.setMainContent} className="flex-1">
+            <div className="w-full px-5 pb-8 pt-5 sm:px-6 lg:px-8">{props.children}</div>
           </main>
         </div>
       </div>
 
       <UiSheet
-        open={sidebar.mobileOpen()}
-        onOpenChange={(open) => (open ? sidebar.openMobileSidebar() : sidebar.closeMobileSidebar())}
+        open={sidebar.mobileOpen}
+        onOpenChange={(open) => (open ? sidebar.openMobileSidebar : sidebar.closeMobileSidebar)}
         side="left"
         ui={{ overlay: "touch-none", content: "w-[78vw] max-w-[18rem] p-0" }}
         overlayStyle={sheetOverlayStyle()}
@@ -676,53 +684,53 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
         onOverlayPointerCancel={sidebar.finishSwipe}
         onContentPointerDownOutside={sidebar.sheetPointerDown}
         content={
-          <div class="flex h-full flex-col bg-background">
-            <div class="flex h-16 items-center justify-between border-b border-border px-6">
-              <A href="/" class="inline-flex items-center gap-2 text-base font-semibold tracking-tight" onClick={() => sidebar.closeMobileSidebar()}>
+          <div className="flex h-full flex-col bg-background">
+            <div className="flex h-16 items-center justify-between border-b border-border px-6">
+              <Link to="/" className="inline-flex items-center gap-2 text-base font-semibold tracking-tight" onClick={() => sidebar.closeMobileSidebar}>
                 <BrandMark />
-                <span class="inline-flex items-center gap-2">
+                <span className="inline-flex items-center gap-2">
                   Opendum
                   {isMaintainer() && (
-                    <span class="rounded-full border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none text-muted-foreground">
+                    <span className="rounded-full border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none text-muted-foreground">
                       dev
                     </span>
                   )}
                 </span>
-              </A>
+              </Link>
               <button
                 type="button"
-                class="cursor-pointer opacity-70 transition-opacity hover:opacity-100 focus:outline-none"
-                onClick={() => sidebar.closeMobileSidebar()}
+                className="cursor-pointer opacity-70 transition-opacity hover:opacity-100 focus:outline-none"
+                onClick={() => sidebar.closeMobileSidebar}
               >
-                <UiIcon name="i-lucide-x" class="size-4" />
-                <span class="sr-only">Close</span>
+                <UiIcon name="i-lucide-x" className="size-4" />
+                <span className="sr-only">Close</span>
               </button>
             </div>
 
-            <div class="flex min-h-0 flex-1 flex-col px-3 py-4">
-              <nav class="scrollbar-none min-h-0 flex-1 overflow-y-auto pr-1">
-                <div class="space-y-1">
+            <div className="flex min-h-0 flex-1 flex-col px-3 py-4">
+              <nav className="scrollbar-none min-h-0 flex-1 overflow-y-auto pr-1">
+                <div className="space-y-1">
                   {navigation().map((item) => (
-                    <div class="space-y-1">
-                      <A
-                        href={item.href}
-                        class={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
+                    <div key={item.name} className="space-y-1">
+                      <Link to={item.href as never}
+                        className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
                           isActive(item.href) ? "text-foreground" : "text-muted-foreground hover:text-foreground/70"
                         }`}
                         onClick={(event) => anchorNav.handleNavClick(item, event)}
                       >
                         <UiIcon
                           name={item.icon}
-                          class={`size-4 ${isActive(item.href) ? "text-foreground" : "text-muted-foreground group-hover:text-foreground/70"}`}
+                          className={`size-4 ${isActive(item.href) ? "text-foreground" : "text-muted-foreground group-hover:text-foreground/70"}`}
                         />
                         {item.name}
-                      </A>
+                      </Link>
 
                       {item.children?.length ? (
-                        <div class="ml-6 space-y-1 border-l border-border/60 pl-3">
+                        <div className="ml-6 space-y-1 border-l border-border/60 pl-3">
                           {subItems(item).length > 0 ? (
                             subItems(item).map((subItem) => (
                               <SubItemLink
+                                key={hrefOf(subItem)}
                                 item={item}
                                 subItem={subItem}
                                 subActive={subActive(subItem)}
@@ -731,13 +739,13 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                                 activeByHref={activeByHref()}
                                 indicatorByHref={indicatorByHref()}
                                 modelsFor={modelsFor}
-                                sharingEnabled={sharingEnabled()}
+                                sharingEnabled={sharingEnabled}
                                 toggleDisabled={toggleDisabled(subItem)}
                                 toggleSharing={toggleSharing}
                               />
                             ))
                           ) : accountsItem(item) ? (
-                            <p class="min-h-6 px-2.5 py-1.5 text-[11px] text-muted-foreground">No pinned providers.</p>
+                            <p className="min-h-6 px-2.5 py-1.5 text-[11px] text-muted-foreground">No pinned providers.</p>
                           ) : null}
                         </div>
                       ) : null}
@@ -746,34 +754,33 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                 </div>
               </nav>
 
-              <div class="shrink-0">
-                <nav class="mt-4 space-y-1 border-t border-border/60 pt-4">
+              <div className="shrink-0">
+                <nav className="mt-4 space-y-1 border-t border-border/60 pt-4">
                   {supportNavigation().map((item) => (
-                    <div class="space-y-1">
+                    <div key={item.name} className="space-y-1">
                       {item.children?.length ? (
                         <button
                           type="button"
                           aria-expanded={supportOpen(item)}
-                          class={`group flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-all ${
+                          className={`group flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-all ${
                             supportActive(item) ? "text-foreground" : "text-muted-foreground hover:text-foreground/70"
                           }`}
                           onClick={() => toggleSupport(item)}
                         >
                           <UiIcon
                             name={item.icon}
-                            class={`size-4 ${supportActive(item) ? "text-foreground" : "text-muted-foreground group-hover:text-foreground/70"}`}
+                            className={`size-4 ${supportActive(item) ? "text-foreground" : "text-muted-foreground group-hover:text-foreground/70"}`}
                           />
-                          <span class="min-w-0 flex-1 truncate">{item.name}</span>
+                          <span className="min-w-0 flex-1 truncate">{item.name}</span>
                           <UiIcon
                             name="i-lucide-chevron-down"
-                            class={`size-3.5 transition-transform ${supportOpen(item) ? "rotate-0" : "-rotate-90"}`}
+                            className={`size-3.5 transition-transform ${supportOpen(item) ? "rotate-0" : "-rotate-90"}`}
                           />
                         </button>
                       ) : (
-                        <A
-                          href={item.href}
+                        <Link to={item.href as never}
                           aria-disabled={item.disabled ? true : undefined}
-                          class={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
+                          className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
                             item.disabled
                               ? "cursor-default text-muted-foreground/45"
                               : isActive(item.href)
@@ -784,7 +791,7 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                         >
                           <UiIcon
                             name={item.icon}
-                            class={`size-4 ${
+                            className={`size-4 ${
                               item.disabled
                                 ? "text-muted-foreground/45"
                                 : isActive(item.href)
@@ -793,7 +800,7 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
                             }`}
                           />
                           {item.name}
-                        </A>
+                        </Link>
                       )}
                     </div>
                   ))}
@@ -805,16 +812,16 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
       />
 
       <UiDialog
-        open={sharingDialog()}
+        open={sharingDialog}
         onOpenChange={setSharingDialog}
         ui={{ content: "sm:max-w-[400px]" }}
         content={
           <>
-            <div class="space-y-1.5 pr-6">
-              <h2 class="text-lg font-semibold leading-none tracking-tight">Stop Sharing</h2>
-              <p class="text-sm text-muted-foreground">You won't earn points anymore?</p>
+            <div className="space-y-1.5 pr-6">
+              <h2 className="text-lg font-semibold leading-none tracking-tight">Stop Sharing</h2>
+              <p className="text-sm text-muted-foreground">You won't earn points anymore?</p>
             </div>
-            <div class="flex justify-end gap-2">
+            <div className="flex justify-end gap-2">
               <UiButton variant="outline" size="sm" onClick={() => setSharingDialog(false)}>
                 Cancel
               </UiButton>
@@ -826,7 +833,7 @@ export function WebLayout(props: { children?: JSX.Element }): JSX.Element {
         }
       />
 
-      <MaintainerAuditDialog open={auditDialogOpen()} onOpenChange={setAuditDialogOpen} onSelected={auditSelected} />
+      <MaintainerAuditDialog open={auditDialogOpen} onOpenChange={setAuditDialogOpen} onSelected={auditSelected} />
     </div>
   );
 }
@@ -835,7 +842,7 @@ interface SubItemLinkProps {
   item: NavItem;
   subItem: NavSubItem;
   subActive: boolean;
-  onNavClick: (item?: NavItem | NavSubItem, event?: MouseEvent) => void;
+  onNavClick: (item?: NavItem | NavSubItem, event?: ReactMouseEvent) => void;
   countByHref: Record<string, number>;
   activeByHref: Record<string, number>;
   indicatorByHref: Record<string, ProviderAccountIndicator>;
@@ -845,14 +852,14 @@ interface SubItemLinkProps {
   toggleSharing: () => void;
 }
 
-function SubItemLink(props: SubItemLinkProps): JSX.Element {
+function SubItemLink(props: SubItemLinkProps) {
   if (props.subItem.disabled) {
     return (
-      <div class="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground/60" aria-disabled="true">
-        <span class="flex min-w-0 items-center gap-2">
-          <span class="truncate">{props.subItem.name}</span>
+      <div className="flex cursor-default items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground/60" aria-disabled="true">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate">{props.subItem.name}</span>
           {props.subItem.tag && (
-            <UiBadge variant="outline" class="border-border/40 bg-muted/20 px-1.5 py-0 text-[10px] lowercase text-muted-foreground/60">
+            <UiBadge variant="outline" className="border-border/40 bg-muted/20 px-1.5 py-0 text-[10px] lowercase text-muted-foreground/60">
               {props.subItem.tag}
             </UiBadge>
           )}
@@ -863,17 +870,17 @@ function SubItemLink(props: SubItemLinkProps): JSX.Element {
 
   if (isSwitch(props.subItem)) {
     return (
-      <div class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground/70" onClick={props.toggleSharing}>
-        <div class="flex min-w-0 items-center gap-1.5">
-          <span class="min-w-0 truncate">{props.subItem.name}</span>
+      <div className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground/70" onClick={props.toggleSharing}>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate">{props.subItem.name}</span>
           <UiTooltip side="right" align="start" sideOffset={8} contentClass="w-64 p-3">
             <button
               type="button"
               aria-label="About sharing"
-              class="hidden size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/60 outline-none transition-colors hover:text-foreground focus:outline-none focus-visible:outline-none focus-visible:ring-0 [@media(hover:hover)_and_(pointer:fine)]:inline-flex"
+              className="hidden size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground/60 outline-none transition-colors hover:text-foreground focus:outline-none focus-visible:outline-none focus-visible:ring-0 [@media(hover:hover)_and_(pointer:fine)]:inline-flex"
               onClick={(event) => event.stopPropagation()}
             >
-              <UiIcon name="i-lucide-circle-question-mark" class="size-3 [stroke-width:1.5]" />
+              <UiIcon name="i-lucide-circle-question-mark" className="size-3 [stroke-width:1.5]" />
             </button>
           </UiTooltip>
         </div>
@@ -882,21 +889,21 @@ function SubItemLink(props: SubItemLinkProps): JSX.Element {
           role="switch"
           aria-checked={props.sharingEnabled}
           disabled={props.toggleDisabled}
-          class="inline-flex shrink-0 cursor-pointer outline-none disabled:cursor-default"
+          className="inline-flex shrink-0 cursor-pointer outline-none disabled:cursor-default"
           onClick={(event) => {
             event.stopPropagation();
             props.toggleSharing();
           }}
         >
-          <span class="sr-only">{props.subItem.name}</span>
+          <span className="sr-only">{props.subItem.name}</span>
           <span
             aria-hidden="true"
-            class={`inline-flex h-3.5 w-6 shrink-0 items-center rounded-full border border-transparent shadow-xs transition-all ${
+            className={`inline-flex h-3.5 w-6 shrink-0 items-center rounded-full border border-transparent shadow-xs transition-all ${
               props.toggleDisabled ? "bg-muted opacity-60" : props.sharingEnabled ? "bg-primary" : "bg-input/80"
             }`}
           >
             <span
-              class={`block size-3 rounded-full transition-transform ${
+              className={`block size-3 rounded-full transition-transform ${
                 props.sharingEnabled ? "translate-x-[calc(100%-2px)]" : "translate-x-0"
               } ${props.toggleDisabled ? "bg-muted-foreground/50" : props.sharingEnabled ? "bg-primary-foreground" : "bg-foreground"}`}
             />
@@ -907,17 +914,16 @@ function SubItemLink(props: SubItemLinkProps): JSX.Element {
   }
 
   return (
-    <A
-      href={hrefOf(props.subItem)}
-      class={`flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+    <Link to={hrefOf(props.subItem) as never}
+      className={`flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
         props.subActive ? "text-foreground" : "text-muted-foreground hover:text-foreground/70"
       }`}
       onClick={(event) => props.onNavClick(props.subItem, event)}
     >
-      <span class="flex min-w-0 items-center gap-2">
-        <span class="truncate">{props.subItem.name}</span>
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="truncate">{props.subItem.name}</span>
         {props.subItem.tag && (
-          <UiBadge variant="outline" class="px-1.5 py-0 text-[10px] lowercase">
+          <UiBadge variant="outline" className="px-1.5 py-0 text-[10px] lowercase">
             {props.subItem.tag}
           </UiBadge>
         )}
@@ -929,10 +935,10 @@ function SubItemLink(props: SubItemLinkProps): JSX.Element {
           indicator={props.indicatorByHref[props.subItem.href]}
         />
       ) : props.item.href === Routes.models && props.subItem.anchorId && props.modelsFor(props.subItem) > 0 ? (
-        <span class={`px-1.5 py-0.5 text-[10px] font-semibold leading-none ${props.subActive ? "text-foreground" : "text-muted-foreground"}`}>
+        <span className={`px-1.5 py-0.5 text-[10px] font-semibold leading-none ${props.subActive ? "text-foreground" : "text-muted-foreground"}`}>
           {props.modelsFor(props.subItem)}
         </span>
       ) : null}
-    </A>
+    </Link>
   );
 }

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, type JSX } from "solid-js";
+import { useEffect, useState, type MouseEvent } from "react";
 import { api } from "~/api";
 import { invalidation } from "~/lib/invalidate";
 import { settle } from "~/lib/settle";
@@ -11,27 +11,25 @@ export interface ProviderPinButtonProps {
   pinned: boolean;
   readonly?: boolean;
   class?: string | string[];
+  className?: string | string[];
   onToggled?: (providerKey: string, pinned: boolean) => void;
 }
 
-export function ProviderPinButton(props: ProviderPinButtonProps): JSX.Element {
-  const [localPinned, setLocalPinned] = createSignal(props.pinned);
-  const [pending, setPending] = createSignal(false);
-  const pinButtonLabel = () => (localPinned() ? "Unpin provider" : "Pin provider");
+export function ProviderPinButton(props: ProviderPinButtonProps) {
+  const [localPinned, setLocalPinned] = useState(props.pinned);
+  const [pending, setPending] = useState(false);
+  const pinButtonLabel = localPinned ? "Unpin provider" : "Pin provider";
 
-  createEffect(
-    on(
-      () => props.pinned,
-      (value) => setLocalPinned(value)
-    )
-  );
+  useEffect(() => {
+    setLocalPinned(props.pinned);
+  }, [props.pinned]);
 
-  async function togglePin(event: Event) {
+  async function togglePin(event: MouseEvent) {
     event.preventDefault();
     event.stopPropagation();
     if (props.readonly) return;
 
-    const previous = localPinned();
+    const previous = localPinned;
     setLocalPinned(!previous);
     setPending(true);
     const toggled = await settle(() => api.accounts.togglePinned({ providerKey: props.providerKey }));
@@ -46,20 +44,21 @@ export function ProviderPinButton(props: ProviderPinButtonProps): JSX.Element {
   }
 
   return (
-    <UiTooltip text={localPinned() ? "Unpin" : "Pin"} disabled={props.readonly}>
+    <UiTooltip text={localPinned ? "Unpin" : "Pin"} disabled={props.readonly}>
       <button
         type="button"
-        class={cn(
+        className={cn(
           "cursor-pointer rounded-md p-1 transition-colors disabled:cursor-default disabled:opacity-50",
-          localPinned() ? "text-foreground hover:text-muted-foreground" : "text-muted-foreground/40 hover:text-muted-foreground",
-          props.class
+          localPinned ? "text-foreground hover:text-muted-foreground" : "text-muted-foreground/40 hover:text-muted-foreground",
+          props.class,
+          props.className
         )}
-        aria-label={pinButtonLabel()}
-        aria-pressed={localPinned()}
-        disabled={pending() || props.readonly}
+        aria-label={pinButtonLabel}
+        aria-pressed={localPinned}
+        disabled={pending || props.readonly}
         onClick={togglePin}
       >
-        <UiIcon name={localPinned() ? "i-lucide-pin" : "i-lucide-pin-off"} class="size-4" />
+        <UiIcon name={localPinned ? "i-lucide-pin" : "i-lucide-pin-off"} className="size-4" />
       </button>
     </UiTooltip>
   );

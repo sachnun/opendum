@@ -1,6 +1,6 @@
-import { For, createEffect, createMemo, createSignal, on, type JSX } from "solid-js";
+import { useEffect, useRef, useState } from "react";
 import type { ModelStats } from "@opendum/models/stats";
-import { auditState, auditUser, isAuditMode } from "~/lib/audit";
+import { useAuditRefreshVersion, useAuditUser, useIsAuditMode } from "~/lib/audit";
 import {
   compactNumber,
   dailyPoints,
@@ -30,106 +30,112 @@ export interface ModelStatsPanelProps {
   modelId?: string;
 }
 
-export function ModelStatsPanel(props: ModelStatsPanelProps): JSX.Element {
-  const resolvedStats = createMemo(() => {
+export function ModelStatsPanel(props: ModelStatsPanelProps) {
+  const resolvedStats = ((() => {
     if (props.modelId && props.statsMap) {
       const mapped = props.statsMap[props.modelId];
       if (mapped) return mapped;
     }
     return props.stats;
-  });
+  })());
 
-  const [statHitEffects, setStatHitEffects] = createSignal<Record<string, StatHit>>({});
-  const [previousStatValues, setPreviousStatValues] = createSignal<Record<string, number> | null>(null);
-  const [previousAnimationKey, setPreviousAnimationKey] = createSignal<string | null>(null);
-  const [baselineContextKey, setBaselineContextKey] = createSignal<string | null>(null);
+  const [statHitEffects, setStatHitEffects] = useState<Record<string, StatHit>>({});
+  const previousStatValuesRef = useRef<Record<string, number> | null>(null);
+  const previousAnimationKeyRef = useRef<string | null>(null);
+  const baselineContextKeyRef = useRef<string | null>(null);
+  const auditRefreshVersion = useAuditRefreshVersion();
+  const auditMode = useIsAuditMode();
+  const auditUser = useAuditUser();
 
-  const dailyValues = createMemo(() => dailyPoints(resolvedStats().dailyRequests).map((point) => point.count));
-  const duration = createMemo(() => durationPoints(resolvedStats().durationLast24Hours));
-  const durationValues = createMemo(() => duration().map((point) => point.avgDuration ?? 0));
+  const dailyValues = ((() => dailyPoints(resolvedStats.dailyRequests).map((point) => point.count))());
+  const duration = ((() => durationPoints(resolvedStats.durationLast24Hours))());
+  const durationValues = ((() => duration.map((point) => point.avgDuration ?? 0))());
   const usageChartColor = () => (props.disabled ? "var(--muted-foreground)" : "var(--chart-1)");
   const durationChartColor = () => (props.disabled ? "var(--muted-foreground)" : "var(--chart-2)");
-  const durationLabelPoints = createMemo(() => {
-    const points = duration();
+  const durationLabelPoints = ((() => {
+    const points = duration;
     const tickCount = Math.min(5, points.length);
     const indexes = Array.from(
       new Set(Array.from({ length: tickCount }, (_, index) => Math.round((index / (tickCount - 1 || 1)) * (points.length - 1))))
     );
     return indexes.map((index) => points[index]).filter(Boolean) as Array<{ time: string; avgDuration: number | null }>;
-  });
+  })());
 
-  const statMetrics = createMemo<StatMetric[]>(() => [
+  const statMetrics: StatMetric[] = ((() => [
     {
       key: "totalRequests",
       label: "Requests",
-      value: resolvedStats().totalRequests.toLocaleString(),
-      numericValue: resolvedStats().totalRequests,
+      value: resolvedStats.totalRequests.toLocaleString(),
+      numericValue: resolvedStats.totalRequests,
       formatDelta: signedInteger,
     },
     {
       key: "totalTokens",
       label: "Token",
-      value: compactNumber(resolvedStats().totalTokens),
-      numericValue: resolvedStats().totalTokens,
+      value: compactNumber(resolvedStats.totalTokens),
+      numericValue: resolvedStats.totalTokens,
       formatDelta: signedInteger,
     },
     {
       key: "successRate",
       label: "Success",
-      value: resolvedStats().successRate === null ? "-" : `${resolvedStats().successRate}%`,
-      numericValue: resolvedStats().successRate ?? Number.NaN,
+      value: resolvedStats.successRate === null ? "-" : `${resolvedStats.successRate}%`,
+      numericValue: resolvedStats.successRate ?? Number.NaN,
       formatDelta: signedPercent,
     },
     {
       key: "avgDuration",
       label: "Latency",
-      value: formatDuration(resolvedStats().avgDurationLastDay),
-      numericValue: resolvedStats().avgDurationLastDay ?? Number.NaN,
+      value: formatDuration(resolvedStats.avgDurationLastDay),
+      numericValue: resolvedStats.avgDurationLastDay ?? Number.NaN,
       formatDelta: signedDuration,
       getTone: (delta) => (delta > 0 ? "negative" : "positive"),
     },
-  ]);
+  ])());
 
-  const animationKey = createMemo(() => {
-    const userKey = isAuditMode() ? `audit:${auditUser()?.id ?? ""}` : "self";
-    return `${props.label}:${userKey}:${auditState.auditRefreshVersion()}`;
-  });
+  const userKey = auditMode ? `audit:${auditUser?.id ?? ""}` : "self";
+  const animationKey = `${props.label}:${userKey}:${auditRefreshVersion}`;
 
-  const usageStats = createMemo(() =>
-    statMetrics().map((stat) => ({ ...stat, hit: props.animateDeltas === false ? undefined : statHitEffects()[stat.key] }))
-  );
+  const usageStats = ((() =>
+    statMetrics.map((stat) => ({ ...stat, hit: props.animateDeltas === false ? undefined : statHitEffects[stat.key] }))
+  )());
 
-  createEffect(
-    on([statMetrics, animationKey, () => props.animateDeltas], ([items, contextKey, animateDeltas]) => {
-      const nextValues = statValues(items);
+  const statValuesKey = statMetrics.map((item) => `${item.key}:${item.numericValue}`).join("|");
 
-      if (animateDeltas === false) {
-        setPreviousStatValues(nextValues);
-        setPreviousAnimationKey(contextKey);
-        setBaselineContextKey(null);
-        setStatHitEffects({});
-        return;
-      }
+  useEffect(() => {
+    const items = statMetrics;
+    const contextKey = animationKey;
+    const animateDeltas = props.animateDeltas;
+    const nextValues = statValues(items);
 
-      const previousValues = previousStatValues();
-      const previousContextKey = previousAnimationKey();
-      const contextChanged = previousContextKey !== contextKey;
+    if (animateDeltas === false) {
+      previousStatValuesRef.current = nextValues;
+      previousAnimationKeyRef.current = contextKey;
+      baselineContextKeyRef.current = null;
+      setStatHitEffects({});
+      return;
+    }
 
-      if (contextChanged) {
-        setPreviousStatValues(nextValues);
-        setPreviousAnimationKey(contextKey);
-        setBaselineContextKey(previousContextKey === null ? null : contextKey);
-        setStatHitEffects({});
-        return;
-      }
+    const previousValues = previousStatValuesRef.current;
+    const previousContextKey = previousAnimationKeyRef.current;
+    const contextChanged = previousContextKey !== contextKey;
 
-      if (!previousValues || baselineContextKey() === contextKey) {
-        setPreviousStatValues(nextValues);
-        setBaselineContextKey(null);
-        return;
-      }
+    if (contextChanged) {
+      previousStatValuesRef.current = nextValues;
+      previousAnimationKeyRef.current = contextKey;
+      baselineContextKeyRef.current = previousContextKey === null ? null : contextKey;
+      setStatHitEffects({});
+      return;
+    }
 
-      const nextHitEffects = { ...statHitEffects() };
+    if (!previousValues || baselineContextKeyRef.current === contextKey) {
+      previousStatValuesRef.current = nextValues;
+      baselineContextKeyRef.current = null;
+      return;
+    }
+
+    setStatHitEffects((currentEffects) => {
+      const nextHitEffects = { ...currentEffects };
 
       for (const item of items) {
         const currentValue = nextValues[item.key];
@@ -147,59 +153,46 @@ export function ModelStatsPanel(props: ModelStatsPanelProps): JSX.Element {
         };
       }
 
-      setPreviousStatValues(nextValues);
-      setPreviousAnimationKey(contextKey);
-      setStatHitEffects(nextHitEffects);
-    })
-  );
+      return nextHitEffects;
+    });
+    previousStatValuesRef.current = nextValues;
+    previousAnimationKeyRef.current = contextKey;
+  }, [animationKey, statValuesKey, props.animateDeltas]);
 
-  createEffect(
-    on(
-      () => props.label,
-      () => {
-        setPreviousStatValues(statValues(statMetrics()));
-        setStatHitEffects({});
-      }
-    )
-  );
+  useEffect(() => {
+    previousStatValuesRef.current = statValues(statMetrics);
+    setStatHitEffects({});
+  }, [props.label]);
 
   return (
-    <div class="space-y-2">
-      <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1.5">
-        <For each={usageStats()}>
-          {(stat) => (
-            <UsageStatMetric
+    <div className="space-y-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1.5">
+        {usageStats.map((stat) => (<UsageStatMetric key={stat.key}
               label={stat.label}
               value={stat.value}
               compact={props.compact}
               delta={stat.hit?.text}
               deltaKey={stat.hit?.version}
               deltaTone={stat.hit?.tone}
-            />
-          )}
-        </For>
+            />))}
       </div>
 
       <div>
         <UsageSparkline
-          values={durationValues()}
+          values={durationValues}
           color={durationChartColor()}
           ariaLabel={`Average duration trend for ${props.label} over last 24 hours`}
-          class="h-6"
+          className="h-6"
           height={24}
         />
-        <div class="mt-0.5 grid grid-cols-5 text-[9px]">
-          <For each={durationLabelPoints()}>
-            {(point) => (
-              <span class={`truncate text-center ${prevDay(point.time) ? "text-muted-foreground" : "text-foreground/80"}`}>
+        <div className="mt-0.5 grid grid-cols-5 text-[9px]">
+          {durationLabelPoints.map((point, index) => (<span key={index} className={`truncate text-center ${prevDay(point.time) ? "text-muted-foreground" : "text-foreground/80"}`}>
                 {hourLabel(point.time)}
-              </span>
-            )}
-          </For>
+              </span>))}
         </div>
       </div>
 
-      <UsageSparkline values={dailyValues()} color={usageChartColor()} ariaLabel={`Requests trend for ${props.label}`} />
+      <UsageSparkline values={dailyValues} color={usageChartColor()} ariaLabel={`Requests trend for ${props.label}`} />
     </div>
   );
 }

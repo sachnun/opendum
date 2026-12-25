@@ -1,5 +1,5 @@
-import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
-import { createStore, produce, reconcile } from "solid-js/store";
+import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent, type UIEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Effect, Result } from "effect";
 import { deferred, raise, settle } from "~/lib/settle";
 import { SORT_ORDER, categorize } from "@opendum/models/ranking";
@@ -31,7 +31,6 @@ import {
 import { api } from "~/api";
 import { invalidation } from "~/lib/invalidate";
 import { dataKeys } from "~/lib/data-keys";
-import { createQuery } from "~/lib/query";
 
 type ResponseData = {
   content: string;
@@ -222,124 +221,138 @@ export interface PlaygroundQuery {
   additional_parameters?: string;
 }
 
-export function createPlayground(routeQuery: () => PlaygroundQuery) {
-  const optionsQuery = createQuery(dataKeys.playgroundOptions, () => api.playground.options());
-  const options = createMemo<PlaygroundOptions | null>(() => optionsQuery.data() ?? null);
-  const models = createMemo<ModelOption[]>(() => options()?.models ?? []);
-  const providerAccounts = createMemo<ProviderAccountOption[]>(() => options()?.providerAccounts ?? []);
-  const hasAccount = createMemo(() => Boolean(options()?.hasAnyProviderAccount));
-  const isProxyConfigured = createMemo(() => Boolean(options()?.proxyBaseUrl));
-  const canUsePlayground = createMemo(
-    () => hasAccount() && isProxyConfigured() && providerAccounts().length > 0 && models().length > 0
-  );
+export function usePlayground(routeQuery: PlaygroundQuery) {
+  const optionsQuery = useQuery({
+    queryKey: dataKeys.playgroundOptions,
+    queryFn: () => api.playground.options(),
+  });
+  const options = optionsQuery.data ?? null;
+  const models = ((() => options?.models ?? [])());
+  const providerAccounts = ((() => options?.providerAccounts ?? [])());
+  const hasAccount = ((() => Boolean(options?.hasAnyProviderAccount))());
+  const isProxyConfigured = ((() => Boolean(options?.proxyBaseUrl))());
+  const canUsePlayground = ((
+    () => hasAccount && isProxyConfigured && providerAccounts.length > 0 && models.length > 0
+  )());
 
-  const [selectedScenario, setSelectedScenario] = createSignal<Scenario>(SCENARIOS[0]);
-  const [settings, setSettings] = createStore<PlaygroundSettings>({ ...DEFAULT_SETTINGS });
-  const [settingsOpen, setSettingsOpen] = createSignal(false);
-  const [panels, setPanels] = createSignal<PanelState[]>([{ id: Ids.short(), modelId: null, provider: null, accountId: null }]);
-  const [responses, setResponses] = createSignal<Record<string, ResponseData>>({});
-  const [loopDialogOpen, setLoopDialogOpen] = createSignal(false);
-  const [loopCountInput, setLoopCountInput] = createSignal("2");
-  const [loopCount, setLoopCount] = createSignal(2);
-  const [additionalParametersInput, setAdditionalParametersInput] = createSignal("");
-  const [activeLoopProgress, setActiveLoopProgress] = createSignal<{ current: number; total: number } | null>(null);
-  const [activeFamilyPresets, setActiveFamilyPresets] = createSignal<string[]>([]);
-  const [activeProviderPresets, setActiveProviderPresets] = createSignal<string[]>([]);
-  const [familyPresetExpanded, setFamilyPresetExpanded] = createSignal(false);
-  const [providerPresetExpanded, setProviderPresetExpanded] = createSignal(false);
-  const [pickerOpen, setPickerOpen] = createStore<Record<string, boolean>>({});
-  const [pickerStep, setPickerStep] = createStore<Record<string, "model" | "routing">>({});
-  const [pendingModel, setPendingModel] = createStore<Record<string, string | null>>({});
-  const [modelSearch, setModelSearch] = createStore<Record<string, string>>({});
-  const [routeSearch, setRouteSearch] = createStore<Record<string, string>>({});
-  const [chatMessages, setChatMessages] = createStore<Record<string, ScenarioMessage[]>>({});
-  const [autoScroll, setAutoScroll] = createStore<Record<string, boolean>>({});
-  const [copiedError, setCopiedError] = createStore<Record<string, boolean>>({});
-  const [liveNow, setLiveNow] = createSignal(Date.now());
-  const [batchActive, setBatchActive] = createSignal(false);
-  const [initializedFromRoute, setInitializedFromRoute] = createSignal(false);
+  const [selectedScenario, setSelectedScenario] = useState<Scenario>(SCENARIOS[0]);
+  const [settings, setSettings] = useState<PlaygroundSettings>({ ...DEFAULT_SETTINGS });
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [panels, setPanels] = useState<PanelState[]>([{ id: Ids.short(), modelId: null, provider: null, accountId: null }]);
+  const [responses, setResponsesState] = useState<Record<string, ResponseData>>({});
+  const responsesRef = useRef<Record<string, ResponseData>>(responses);
+  const setResponses = (next: Record<string, ResponseData> | ((current: Record<string, ResponseData>) => Record<string, ResponseData>)) => {
+    const value = typeof next === "function" ? (next as (current: Record<string, ResponseData>) => Record<string, ResponseData>)(responsesRef.current) : next;
+    responsesRef.current = value;
+    setResponsesState(value);
+  };
+  const [loopDialogOpen, setLoopDialogOpen] = useState(false);
+  const [loopCountInput, setLoopCountInput] = useState("2");
+  const [loopCount, setLoopCount] = useState(2);
+  const [additionalParametersInput, setAdditionalParametersInput] = useState("");
+  const [activeLoopProgress, setActiveLoopProgress] = useState<{ current: number; total: number } | null>(null);
+  const [activeFamilyPresets, setActiveFamilyPresets] = useState<string[]>([]);
+  const [activeProviderPresets, setActiveProviderPresets] = useState<string[]>([]);
+  const [familyPresetExpanded, setFamilyPresetExpanded] = useState(false);
+  const [providerPresetExpanded, setProviderPresetExpanded] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState<Record<string, boolean>>({});
+  const [pickerStep, setPickerStep] = useState<Record<string, "model" | "routing">>({});
+  const [pendingModel, setPendingModel] = useState<Record<string, string | null>>({});
+  const [modelSearch, setModelSearch] = useState<Record<string, string>>({});
+  const [routeSearch, setRouteSearch] = useState<Record<string, string>>({});
+  const [chatMessages, setChatMessages] = useState<Record<string, ScenarioMessage[]>>({});
+  const [autoScroll, setAutoScroll] = useState<Record<string, boolean>>({});
+  const [copiedError, setCopiedError] = useState<Record<string, boolean>>({});
+  const [liveNow, setLiveNow] = useState(Date.now());
+  const [, setBatchActiveState] = useState(false);
+  const batchActiveRef = useRef(false);
+  const setBatchActive = (next: boolean) => {
+    batchActiveRef.current = next;
+    setBatchActiveState(next);
+  };
+  const [initializedFromRoute, setInitializedFromRoute] = useState(false);
 
-  const copyErrorTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
-  const controllers = new Map<string, AbortController>();
-  const requestIds = new Map<string, string>();
-  const stoppedPanels = new Set<string>();
-  const panelScrollElements = new Map<string, HTMLElement>();
-  let liveTimer: ReturnType<typeof setInterval> | null = null;
-  let longPressTimer: ReturnType<typeof setTimeout> | null = null;
-  let overviewTimer: ReturnType<typeof setTimeout> | null = null;
-  let longPressFired = false;
+  const copyErrorTimeouts = useRef(new Map<string, ReturnType<typeof setTimeout>>()).current;
+  const controllers = useRef(new Map<string, AbortController>()).current;
+  const requestIds = useRef(new Map<string, string>()).current;
+  const stoppedPanels = useRef(new Set<string>()).current;
+  const panelScrollElements = useRef(new Map<string, HTMLElement>()).current;
+  const liveTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const overviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressFiredRef = useRef(false);
 
-  const filteredModels = createMemo(() => models());
-  const filteredModelIds = createMemo(() => new Set(filteredModels().map((model) => model.id)));
-  const modelsById = createMemo(() => new Map(models().map((model) => [model.id, model])));
-  const accountsById = createMemo(() => new Map(providerAccounts().map((account) => [account.id, account])));
-  const familyPresets = createMemo(() => families(filteredModels(), providerAccounts()));
-  const providerPresets = createMemo(() => providers(filteredModels(), providerAccounts()));
+  const filteredModels = ((() => models)());
+  const filteredModelIds = ((() => new Set(filteredModels.map((model) => model.id)))());
+  const modelsById = ((() => new Map(models.map((model) => [model.id, model])))());
+  const accountsById = ((() => new Map(providerAccounts.map((account) => [account.id, account])))());
+  const familyPresets = ((() => families(filteredModels, providerAccounts))());
+  const providerPresets = ((() => providers(filteredModels, providerAccounts))());
 
-  const presetModelIds = createMemo(() => {
-    if (activeFamilyPresets().length > 0) {
+  const presetModelIds = ((() => {
+    if (activeFamilyPresets.length > 0) {
       const ids = new Set<string>();
-      for (const preset of familyPresets()) {
-        if (!activeFamilyPresets().includes(preset.family)) continue;
+      for (const preset of familyPresets) {
+        if (!activeFamilyPresets.includes(preset.family)) continue;
         for (const model of preset.models) ids.add(model.id);
       }
       return ids;
     }
 
-    if (activeProviderPresets().length === 0) return null;
+    if (activeProviderPresets.length === 0) return null;
     const ids = new Set<string>();
-    for (const preset of providerPresets()) {
-      if (!activeProviderPresets().includes(preset.provider)) continue;
+    for (const preset of providerPresets) {
+      if (!activeProviderPresets.includes(preset.provider)) continue;
       for (const model of preset.models) ids.add(model.id);
     }
     return ids;
-  });
+  })());
 
-  const maxPanels = createMemo(() =>
+  const maxPanels = ((() =>
     Math.max(
-      filteredModels().length,
-      providerPresets().reduce((total, preset) => total + preset.panels.length, 0),
+      filteredModels.length,
+      providerPresets.reduce((total, preset) => total + preset.panels.length, 0),
       1
     )
-  );
-  const canAddPanel = createMemo(() => panels().length < maxPanels());
-  const hasSelectedModel = createMemo(() => panels().some((panel) => panel.modelId));
-  const isAnyLoading = createMemo(() => Object.values(responses()).some((response) => response.isLoading));
+  )());
+  const canAddPanel = ((() => panels.length < maxPanels)());
+  const hasSelectedModel = ((() => panels.some((panel) => panel.modelId))());
+  const isAnyLoading = ((() => Object.values(responsesRef.current).some((response) => response.isLoading))());
 
-  const topPDeprecated = createMemo(() =>
-    panels().some((panel) => {
+  const topPDeprecated = ((() =>
+    panels.some((panel) => {
       if (!panel.modelId) return false;
-      const model = modelsById().get(panel.modelId);
+      const model = modelsById.get(panel.modelId);
       if (!model?.deprecatedProviders) return false;
-      const provider = panel.accountId ? accountsById().get(panel.accountId)?.provider : panel.provider;
+      const provider = panel.accountId ? accountsById.get(panel.accountId)?.provider : panel.provider;
       return Boolean(provider && model.deprecatedProviders.includes(provider));
     })
-  );
+  )());
 
-  const additionalParametersError = createMemo(() => Params.parse(additionalParametersInput()).error);
-  const canRunPlayground = createMemo(
+  const additionalParametersError = ((() => Params.parse(additionalParametersInput).error)());
+  const canRunPlayground = ((
     () =>
-      Boolean(selectedScenario() && hasSelectedModel() && canUsePlayground() && !additionalParametersError())
-  );
+      Boolean(selectedScenario && hasSelectedModel && canUsePlayground && !additionalParametersError)
+  )());
 
-  const playgroundSetupMessage = createMemo(() => {
-    if (!hasAccount()) return "Connect a provider account before running Playground.";
-    if (!isProxyConfigured()) return "Set VITE_API to your API URL before running Playground.";
-    if (providerAccounts().length === 0) return "Enable at least one provider account before running Playground.";
-    if (models().length === 0) return "";
+  const playgroundSetupMessage = ((() => {
+    if (!hasAccount) return "Connect a provider account before running Playground.";
+    if (!isProxyConfigured) return "Set VITE_API to your API URL before running Playground.";
+    if (providerAccounts.length === 0) return "Enable at least one provider account before running Playground.";
+    if (models.length === 0) return "";
     return "";
-  });
+  })());
 
-  const parsedLoopCount = createMemo(() => Number(loopCountInput()));
-  const loopCountValid = createMemo(() => Number.isInteger(parsedLoopCount()) && parsedLoopCount() >= 1);
-  const loopBadge = createMemo(() => {
-    const progress = activeLoopProgress();
+  const parsedLoopCount = ((() => Number(loopCountInput))());
+  const loopCountValid = ((() => Number.isInteger(parsedLoopCount) && parsedLoopCount >= 1)());
+  const loopBadge = ((() => {
+    const progress = activeLoopProgress;
     return progress && progress.total > 1 ? `${progress.current}/${progress.total}` : null;
-  });
+  })());
 
-  const scenarioMessages = createMemo(() => messagesOf(selectedScenario()));
-  const isChatScenario = createMemo(() => selectedScenario().id === "chat");
-  const isVisionScenario = createMemo(() => selectedScenario().id === "vision");
+  const scenarioMessages = ((() => messagesOf(selectedScenario))());
+  const isChatScenario = ((() => selectedScenario.id === "chat")());
+  const isVisionScenario = ((() => selectedScenario.id === "vision")());
 
   function applyQuery(query: PlaygroundQuery) {
     const endpoint = Query.endpoint(query.endpoint);
@@ -352,20 +365,20 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
     const reasoningEffort = Query.effort(query.reasoning_effort);
     const additionalParameters = Query.additional(query.additional_parameters);
 
-    if (endpoint) setSettings("endpoint", endpoint);
-    if (streamResponses !== null) setSettings("streamResponses", streamResponses);
-    if (temperature !== null) setSettings("temperature", Params.clamp(temperature, 0, 2));
-    if (topP !== null) setSettings("topP", Params.clamp(topP, 0, 1));
-    if (maxTokens !== null) setSettings("maxTokens", Math.round(Params.clamp(maxTokens, 1, 128000)));
-    if (presencePenalty !== null) setSettings("presencePenalty", Params.clamp(presencePenalty, -2, 2));
-    if (frequencyPenalty !== null) setSettings("frequencyPenalty", Params.clamp(frequencyPenalty, -2, 2));
-    if (reasoningEffort) setSettings("reasoningEffort", reasoningEffort);
+    if (endpoint) setSettings((prev) => ({ ...prev, endpoint }));
+    if (streamResponses !== null) setSettings((prev) => ({ ...prev, streamResponses }));
+    if (temperature !== null) setSettings((prev) => ({ ...prev, "temperature": Params.clamp(temperature, 0, 2) }));
+    if (topP !== null) setSettings((prev) => ({ ...prev, "topP": Params.clamp(topP, 0, 1) }));
+    if (maxTokens !== null) setSettings((prev) => ({ ...prev, "maxTokens": Math.round(Params.clamp(maxTokens, 1, 128000)) }));
+    if (presencePenalty !== null) setSettings((prev) => ({ ...prev, "presencePenalty": Params.clamp(presencePenalty, -2, 2) }));
+    if (frequencyPenalty !== null) setSettings((prev) => ({ ...prev, "frequencyPenalty": Params.clamp(frequencyPenalty, -2, 2) }));
+    if (reasoningEffort) setSettings((prev) => ({ ...prev, reasoningEffort }));
     if (additionalParameters !== null) setAdditionalParametersInput(additionalParameters);
   }
 
   function accountSupports(account: ProviderAccountOption, model: ModelOption | string): boolean {
     const modelId = typeof model === "string" ? model : model.id;
-    const modelOption = typeof model === "string" ? modelsById().get(model) : model;
+    const modelOption = typeof model === "string" ? modelsById.get(model) : model;
     if (!modelOption?.providers.includes(account.provider)) return false;
     if (account.disabledModels?.includes(modelId)) return false;
     return !account.supportedModels || account.supportedModels.includes(modelId);
@@ -373,13 +386,13 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
 
   function providerSupports(provider: string | null, model: ModelOption | string): boolean {
     if (!provider) return false;
-    const modelOption = typeof model === "string" ? modelsById().get(model) : model;
+    const modelOption = typeof model === "string" ? modelsById.get(model) : model;
     if (!modelOption?.providers.includes(provider)) return false;
-    return providerAccounts().some((account) => account.provider === provider && accountSupports(account, modelOption));
+    return providerAccounts.some((account) => account.provider === provider && accountSupports(account, modelOption));
   }
 
   function queryAccount(accountId: string | null, modelId: string): string | null {
-    const account = accountId ? accountsById().get(accountId) : null;
+    const account = accountId ? accountsById.get(accountId) : null;
     return account && accountSupports(account, modelId) ? account.id : null;
   }
 
@@ -451,7 +464,7 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
     if (!account.disabledUntil) return null;
 
     const disabledUntil = account.disabledUntil instanceof Date ? account.disabledUntil : new Date(account.disabledUntil);
-    if (Number.isNaN(disabledUntil.getTime()) || disabledUntil <= new Date(liveNow())) return null;
+    if (Number.isNaN(disabledUntil.getTime()) || disabledUntil <= new Date(liveNow)) return null;
     return "Disabled";
   }
 
@@ -470,7 +483,7 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
 
   function pendingProviders(panel: PanelState): string[] {
     const pendingId = pendingModel[panel.id];
-    const candidate = pendingId ? modelsById().get(pendingId) : null;
+    const candidate = pendingId ? modelsById.get(pendingId) : null;
     if (!candidate) return [];
 
     const search = routeSearch[panel.id]?.trim().toLowerCase();
@@ -481,18 +494,18 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
 
   function routeAccount(panel: PanelState): string | null {
     if (!panel.accountId || !panel.modelId) return null;
-    const model = modelsById().get(panel.modelId);
-    const account = accountsById().get(panel.accountId);
+    const model = modelsById.get(panel.modelId);
+    const account = accountsById.get(panel.accountId);
     if (!model || !account || !accountSupports(account, model)) return null;
     return account.id;
   }
 
   function routeLabel(panel: PanelState): string {
     const selectedAccountId = routeAccount(panel);
-    const selectedAccount = selectedAccountId ? accountsById().get(selectedAccountId) : null;
+    const selectedAccount = selectedAccountId ? accountsById.get(selectedAccountId) : null;
     const selectedProvider = panelProvider(panel);
-    const response = responses()[panel.id];
-    const usedAccount = response?.usedAccountId ? accountsById().get(response.usedAccountId) : null;
+    const response = responsesRef.current[panel.id];
+    const usedAccount = response?.usedAccountId ? accountsById.get(response.usedAccountId) : null;
 
     if (selectedAccount) return `${accountLabel(selectedAccount)} (${labelOf(selectedAccount.provider)})`;
     if (selectedProvider)
@@ -504,10 +517,10 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
 
   function panelAccount(panel: PanelState): ProviderAccountOption | null {
     const selectedAccountId = routeAccount(panel);
-    if (selectedAccountId) return accountsById().get(selectedAccountId) ?? null;
+    if (selectedAccountId) return accountsById.get(selectedAccountId) ?? null;
 
-    const usedAccountId = responses()[panel.id]?.usedAccountId;
-    return usedAccountId ? (accountsById().get(usedAccountId) ?? null) : null;
+    const usedAccountId = responsesRef.current[panel.id]?.usedAccountId;
+    return usedAccountId ? (accountsById.get(usedAccountId) ?? null) : null;
   }
 
   function accountHref(account: ProviderAccountOption): string | null {
@@ -521,9 +534,9 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function panelModels(panel: PanelState): ModelOption[] {
-    const presetIds = presetModelIds();
-    let nextModels = presetIds ? filteredModels().filter((model) => presetIds.has(model.id)) : filteredModels();
-    const account = panel.accountId ? accountsById().get(panel.accountId) : null;
+    const presetIds = presetModelIds;
+    let nextModels = presetIds ? filteredModels.filter((model) => presetIds.has(model.id)) : filteredModels;
+    const account = panel.accountId ? accountsById.get(panel.accountId) : null;
     const provider = panel.accountId ? null : panel.provider;
 
     if (account?.disabledModels?.length) {
@@ -549,7 +562,7 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function visionWarning(model: ModelOption | undefined): boolean {
-    return Boolean(isVisionScenario() && model && !hasVision(model));
+    return Boolean(isVisionScenario && model && !hasVision(model));
   }
 
   function groupedModels(panel: PanelState) {
@@ -571,12 +584,12 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
 
   function pendingAccounts(panel: PanelState): ProviderAccountOption[] {
     const pendingId = pendingModel[panel.id];
-    const candidate = pendingId ? modelsById().get(pendingId) : null;
+    const candidate = pendingId ? modelsById.get(pendingId) : null;
     if (!candidate) return [];
 
     const search = routeSearch[panel.id]?.trim().toLowerCase();
     const providerOrder = new Map(candidate.providers.map((provider, index) => [provider, index]));
-    return providerAccounts()
+    return providerAccounts
       .filter((account) => accountSupports(account, candidate))
       .filter((account) => !search || `${account.provider} ${account.name} ${account.email ?? ""}`.toLowerCase().includes(search))
       .sort((a, b) => {
@@ -587,22 +600,22 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function openPicker(panel: PanelState) {
-    setPickerOpen(panel.id, true);
-    setPickerStep(panel.id, panel.modelId ? "routing" : "model");
-    setPendingModel(panel.id, panel.modelId);
+    setPickerOpen((prev) => ({ ...prev, [panel.id]: true }));
+    setPickerStep((prev) => ({ ...prev, [panel.id]: panel.modelId ? "routing" : "model" }));
+    setPendingModel((prev) => ({ ...prev, [panel.id]: panel.modelId }));
   }
 
-  function searchModels(panelId: string, event: Event) {
-    setModelSearch(panelId, (event.target as HTMLInputElement).value);
+  function searchModels(panelId: string, event: ChangeEvent<HTMLInputElement>) {
+    setModelSearch((prev) => ({ ...prev, [panelId]: (event.target as HTMLInputElement).value }));
   }
 
-  function searchRoutes(panelId: string, event: Event) {
-    setRouteSearch(panelId, (event.target as HTMLInputElement).value);
+  function searchRoutes(panelId: string, event: ChangeEvent<HTMLInputElement>) {
+    setRouteSearch((prev) => ({ ...prev, [panelId]: (event.target as HTMLInputElement).value }));
   }
 
   function selectModel(panel: PanelState, modelId: string) {
-    setPendingModel(panel.id, modelId);
-    setPickerStep(panel.id, "routing");
+    setPendingModel((prev) => ({ ...prev, [panel.id]: modelId }));
+    setPickerStep((prev) => ({ ...prev, [panel.id]: "routing" }));
   }
 
   function selectRoute(panel: PanelState, route: { provider: string | null; accountId: string | null }) {
@@ -616,24 +629,24 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
           : item
       )
     );
-    setPickerOpen(panel.id, false);
-    setPickerStep(panel.id, "model");
-    setPendingModel(panel.id, null);
-    setModelSearch(panel.id, "");
-    setRouteSearch(panel.id, "");
+    setPickerOpen((prev) => ({ ...prev, [panel.id]: false }));
+    setPickerStep((prev) => ({ ...prev, [panel.id]: "model" }));
+    setPendingModel((prev) => ({ ...prev, [panel.id]: null }));
+    setModelSearch((prev) => ({ ...prev, [panel.id]: "" }));
+    setRouteSearch((prev) => ({ ...prev, [panel.id]: "" }));
   }
 
   function addPanel() {
-    if (!canAddPanel()) return;
+    if (!canAddPanel) return;
     setPanels((current) => [...current, { id: Ids.short(), modelId: null, provider: null, accountId: null }]);
   }
 
   function removePanel(panelId: string) {
     stopPanel(panelId);
     panelScrollElements.delete(panelId);
-    setAutoScroll(produce((state) => { delete state[panelId]; }));
-    setChatMessages(produce((state) => { delete state[panelId]; }));
-    setCopiedError(produce((state) => { delete state[panelId]; }));
+    setAutoScroll((prev) => { const next = { ...prev }; delete next[panelId]; return next; });
+    setChatMessages((prev) => { const next = { ...prev }; delete next[panelId]; return next; });
+    setCopiedError((prev) => { const next = { ...prev }; delete next[panelId]; return next; });
     const timeout = copyErrorTimeouts.get(panelId);
     if (timeout) {
       clearTimeout(timeout);
@@ -649,13 +662,13 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
 
   function applyFamilies(selectedFamilies: string[]) {
     const accountByModel = new Map<string, string>();
-    for (const panel of panels()) {
+    for (const panel of panels) {
       if (panel.modelId && panel.accountId && routeAccount(panel)) {
         accountByModel.set(panel.modelId, panel.accountId);
       }
     }
 
-    const selected = familyPresets().filter((preset) => selectedFamilies.includes(preset.family));
+    const selected = familyPresets.filter((preset) => selectedFamilies.includes(preset.family));
     const nextModels = selected.flatMap((preset) => preset.models);
     setPanels(
       nextModels.length > 0
@@ -666,7 +679,7 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function applyProviders(selectedProviders: string[]) {
-    const selected = providerPresets().filter((preset) => selectedProviders.includes(preset.provider));
+    const selected = providerPresets.filter((preset) => selectedProviders.includes(preset.provider));
     const nextPanels = selected.flatMap((preset) => preset.panels);
     setPanels(
       nextPanels.length > 0
@@ -677,11 +690,11 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function toggleFamily(family: string) {
-    if (!familyPresets().some((item) => item.family === family)) return;
+    if (!familyPresets.some((item) => item.family === family)) return;
 
-    const nextFamilies = activeFamilyPresets().includes(family)
-      ? activeFamilyPresets().filter((item) => item !== family)
-      : [...activeFamilyPresets(), family];
+    const nextFamilies = activeFamilyPresets.includes(family)
+      ? activeFamilyPresets.filter((item) => item !== family)
+      : [...activeFamilyPresets, family];
 
     setActiveFamilyPresets(nextFamilies);
     setActiveProviderPresets([]);
@@ -689,11 +702,11 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function toggleProvider(provider: string) {
-    if (!providerPresets().some((item) => item.provider === provider)) return;
+    if (!providerPresets.some((item) => item.provider === provider)) return;
 
-    const nextProviders = activeProviderPresets().includes(provider)
-      ? activeProviderPresets().filter((item) => item !== provider)
-      : [...activeProviderPresets(), provider];
+    const nextProviders = activeProviderPresets.includes(provider)
+      ? activeProviderPresets.filter((item) => item !== provider)
+      : [...activeProviderPresets, provider];
 
     setActiveProviderPresets(nextProviders);
     setActiveFamilyPresets([]);
@@ -705,17 +718,17 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
     setResponses({});
     clearChat();
     if (scenario.isReasoning && settings.reasoningEffort === "none") {
-      setSettings("reasoningEffort", "medium");
+      setSettings((prev) => ({ ...prev, "reasoningEffort": "medium" }));
     }
   }
 
   function resetSettings() {
-    setSettings(reconcile({ ...DEFAULT_SETTINGS }));
+    setSettings({ ...DEFAULT_SETTINGS });
     setAdditionalParametersInput("");
   }
 
   function clearChat() {
-    setChatMessages(reconcile({}));
+    setChatMessages({});
   }
 
   function messagesOf(scenario: Scenario): ScenarioMessage[] {
@@ -727,8 +740,8 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function conversationMessages(panelId: string): ScenarioMessage[] {
-    const scenario = selectedScenario();
-    return scenario?.id === "chat" && chatMessages[panelId]?.length ? chatMessages[panelId] : scenarioMessages();
+    const scenario = selectedScenario;
+    return scenario?.id === "chat" && chatMessages[panelId]?.length ? chatMessages[panelId] : scenarioMessages;
   }
 
   function systemPrompt(panelId: string): string {
@@ -744,8 +757,8 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function waitLabel(panelId: string): string {
-    const response = responses()[panelId];
-    if (response?.isLoading && response.startedAt) return Duration.format(liveNow() - response.startedAt);
+    const response = responsesRef.current[panelId];
+    if (response?.isLoading && response.startedAt) return Duration.format(liveNow - response.startedAt);
     return Duration.format(response?.metrics.waitMs);
   }
 
@@ -762,24 +775,24 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
     if (!autoScroll[panelId]) return;
     queueMicrotask(() => {
       const element = panelScrollElements.get(panelId);
-      const response = responses()[panelId];
+      const response = responsesRef.current[panelId];
       if (!element || !response?.isLoading || !autoScroll[panelId]) return;
       element.scrollTop = element.scrollHeight;
     });
   }
 
-  function onScroll(panelId: string, event: Event) {
+  function onScroll(panelId: string, event: UIEvent<HTMLElement>) {
     const element = event.currentTarget;
     if (!(element instanceof HTMLElement)) return;
 
-    const response = responses()[panelId];
+    const response = responsesRef.current[panelId];
     if (!response?.isLoading) return;
 
     const scrollableDistance = Math.max(element.scrollHeight - element.clientHeight, 0);
     if (scrollableDistance === 0) return;
 
     const distanceFromBottom = scrollableDistance - element.scrollTop;
-    setAutoScroll(panelId, distanceFromBottom / scrollableDistance <= SCROLL_THRESHOLD);
+    setAutoScroll((prev) => ({ ...prev, [panelId]: distanceFromBottom / scrollableDistance <= SCROLL_THRESHOLD }));
   }
 
   function streamRequest(input: StreamRequest): Promise<void> {
@@ -856,7 +869,7 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function proxyUrl(): string {
-    const url = options()?.proxyBaseUrl?.trim().replace(/\/+$/, "");
+    const url = options?.proxyBaseUrl?.trim().replace(/\/+$/, "");
     if (!url) raise(new Error("Proxy URL is not configured"));
     return url;
   }
@@ -868,9 +881,9 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function refreshOverview() {
-    if (overviewTimer) clearTimeout(overviewTimer);
-    overviewTimer = setTimeout(() => {
-      overviewTimer = null;
+    if (overviewTimerRef.current) clearTimeout(overviewTimerRef.current);
+    overviewTimerRef.current = setTimeout(() => {
+      overviewTimerRef.current = null;
       void invalidation.invalidateAccountOverview();
     }, OVERVIEW_DELAY_MS);
   }
@@ -881,11 +894,11 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
     currentSettings: PlaygroundSettings
   ): Promise<FetchModelResult> {
     const messages = [...messagesOf(scenario)];
-    setChatMessages(panel.id, messages);
+    setChatMessages((prev) => ({ ...prev, [panel.id]: messages }));
 
     const followUps = scenario.autoFollowUps ?? [];
     for (let stepIndex = 0; stepIndex <= followUps.length; stepIndex += 1) {
-      if (!batchActive() || stoppedPanels.has(panel.id)) return "aborted";
+      if (!batchActiveRef.current || stoppedPanels.has(panel.id)) return "aborted";
 
       const result = await fetchModel(
         panel.id,
@@ -898,18 +911,18 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
       );
       if (result !== "success") return result;
 
-      const response = responses()[panel.id];
+      const response = responsesRef.current[panel.id];
       const assistantContent = response?.content?.trim();
       if (!assistantContent) return "success";
 
       messages.push({ role: "assistant", content: assistantContent });
-      setChatMessages(panel.id, [...messages]);
+      setChatMessages((prev) => ({ ...prev, [panel.id]: [...messages] }));
 
       const followUp = followUps[stepIndex];
       if (!followUp) return "success";
 
       messages.push({ role: "user", content: followUp });
-      setChatMessages(panel.id, [...messages]);
+      setChatMessages((prev) => ({ ...prev, [panel.id]: [...messages] }));
     }
 
     return "success";
@@ -933,7 +946,7 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
 
     controllers.get(panelId)?.abort();
     requestIds.set(panelId, requestId);
-    setAutoScroll(panelId, true);
+    setAutoScroll((prev) => ({ ...prev, [panelId]: true }));
     setResponse(panelId, {
       content: "",
       reasoning: "",
@@ -948,11 +961,11 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
       errorContextParameters = requestBody;
       const endpointOverrides = Body.overrides(scenario.requestOverrides, currentSettings.endpoint);
       if (endpointOverrides) Object.assign(requestBody, endpointOverrides);
-      const additionalParameters = Params.parse(additionalParametersInput());
+      const additionalParameters = Params.parse(additionalParametersInput);
       if (additionalParameters.error) raise(new Error(`Invalid additional parameters: ${additionalParameters.error}`));
       if (additionalParameters.params) Object.assign(requestBody, additionalParameters.params);
       Body.route(requestBody, provider, accountId);
-      if (!canUsePlayground()) raise(new Error(playgroundSetupMessage() || "Playground is not ready."));
+      if (!canUsePlayground) raise(new Error(playgroundSetupMessage || "Playground is not ready."));
 
       const controller = new AbortController();
       controllers.set(panelId, controller);
@@ -1072,14 +1085,14 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
 
     const error = outcome.error;
     if (error instanceof DOMException && error.name === "AbortError") {
-      const existing = responses()[panelId];
+      const existing = responsesRef.current[panelId];
       if (existing && requestIds.get(panelId) === requestId) setResponse(panelId, { ...existing, isLoading: false, error: undefined });
       return "aborted";
     }
 
     const errorMessage = error instanceof Error ? error.message : "Unknown error";
-    const providerByAccount = accountId ? (accountsById().get(accountId)?.provider ?? null) : null;
-    const usedAccountProvider = usedAccountId ? (accountsById().get(usedAccountId)?.provider ?? null) : null;
+    const providerByAccount = accountId ? (accountsById.get(accountId)?.provider ?? null) : null;
+    const usedAccountProvider = usedAccountId ? (accountsById.get(usedAccountId)?.provider ?? null) : null;
     const errorProvider = provider ?? providerByAccount ?? usedAccountProvider ?? null;
     const errorDetails = ErrorText.build(errorMessage, {
       model: modelId,
@@ -1106,16 +1119,16 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   async function runScenario(requestedLoopCount = 1) {
-    const scenario = selectedScenario();
-    if (!scenario || !canRunPlayground()) return;
+    const scenario = selectedScenario;
+    if (!scenario || !canRunPlayground) return;
     clearChat();
     let currentSettings = { ...settings };
     if (scenario.isReasoning && currentSettings.reasoningEffort === "none") {
-      setSettings("reasoningEffort", "medium");
+      setSettings((prev) => ({ ...prev, "reasoningEffort": "medium" }));
       currentSettings = { ...settings };
     }
 
-    const panelsWithModels = panels().filter((panel): panel is PanelState & { modelId: string } => Boolean(panel.modelId));
+    const panelsWithModels = panels.filter((panel): panel is PanelState & { modelId: string } => Boolean(panel.modelId));
     if (panelsWithModels.length === 0) return;
 
     const totalLoops = Math.max(1, Math.floor(requestedLoopCount));
@@ -1128,7 +1141,7 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
         panelsWithModels.map((panel) =>
           Effect.promise(async () => {
             for (let iteration = 0; iteration < totalLoops; iteration += 1) {
-              if (!batchActive() || stoppedPanels.has(panel.id)) break;
+              if (!batchActiveRef.current || stoppedPanels.has(panel.id)) break;
               setActiveLoopProgress(totalLoops > 1 ? { current: iteration + 1, total: totalLoops } : null);
 
               const result =
@@ -1156,7 +1169,7 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
     requestIds.delete(panelId);
     stoppedPanels.add(panelId);
 
-    const response = responses()[panelId];
+    const response = responsesRef.current[panelId];
     if (response?.isLoading) setResponse(panelId, { ...response, isLoading: false, error: undefined });
   }
 
@@ -1167,10 +1180,10 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   async function retryPanel(panelId: string) {
-    const panel = panels().find((item) => item.id === panelId);
-    const scenario = selectedScenario();
-    if (!panel?.modelId || !scenario || !canRunPlayground()) return;
-    const wasBatchActive = batchActive();
+    const panel = panels.find((item) => item.id === panelId);
+    const scenario = selectedScenario;
+    if (!panel?.modelId || !scenario || !canRunPlayground) return;
+    const wasBatchActive = batchActiveRef.current;
     if (wasBatchActive) stoppedPanels.add(panelId);
     if (scenario.id === "chat") {
       setBatchActive(true);
@@ -1182,63 +1195,63 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
     await fetchModel(panel.id, panel.modelId, scenario, { ...settings }, panelProvider(panel), routeAccount(panel));
   }
 
-  function onPress(event: PointerEvent) {
+  function onPress(event: ReactPointerEvent) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     document.getSelection()?.removeAllRanges();
-    if (longPressTimer) clearTimeout(longPressTimer);
-    longPressFired = false;
-    longPressTimer = setTimeout(() => {
-      longPressFired = true;
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    longPressFiredRef.current = false;
+    longPressTimerRef.current = setTimeout(() => {
+      longPressFiredRef.current = true;
       document.getSelection()?.removeAllRanges();
-      setLoopCountInput(String(loopCount()));
+      setLoopCountInput(String(loopCount));
       setLoopDialogOpen(true);
     }, LONG_PRESS_MS);
   }
 
   function pressRelease() {
-    if (!longPressTimer) return;
-    clearTimeout(longPressTimer);
-    longPressTimer = null;
+    if (!longPressTimerRef.current) return;
+    clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = null;
   }
 
   function onTap() {
-    if (longPressFired) {
-      longPressFired = false;
+    if (longPressFiredRef.current) {
+      longPressFiredRef.current = false;
       return;
     }
     void runScenario();
   }
 
   function runLoop() {
-    if (!loopCountValid()) return;
-    setLoopCount(parsedLoopCount());
+    if (!loopCountValid) return;
+    setLoopCount(parsedLoopCount);
     setLoopDialogOpen(false);
-    void runScenario(parsedLoopCount());
+    void runScenario(parsedLoopCount);
   }
 
   async function copyError(panelId: string) {
-    const response = responses()[panelId];
+    const response = responsesRef.current[panelId];
     const error = response?.error;
     if (!error) return;
 
     const copied = await settle(() => navigator.clipboard.writeText(response.errorDetails ?? error));
     if (!copied.ok) return;
 
-    setCopiedError(panelId, true);
+    setCopiedError((prev) => ({ ...prev, [panelId]: true }));
     const existingTimeout = copyErrorTimeouts.get(panelId);
     if (existingTimeout) clearTimeout(existingTimeout);
     copyErrorTimeouts.set(
       panelId,
       setTimeout(() => {
-        setCopiedError(panelId, false);
+        setCopiedError((prev) => ({ ...prev, [panelId]: false }));
         copyErrorTimeouts.delete(panelId);
       }, 1800)
     );
   }
 
   function initializeFromRoute() {
-    const query = routeQuery();
-    if (!options() || initializedFromRoute()) return;
+    const query = routeQuery;
+    if (!options || initializedFromRoute) return;
 
     applyQuery(query);
     const modelId = Query.string(query.model);
@@ -1246,7 +1259,7 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
     const compareAuto = autoCompare(query.compare);
 
     if (modelId) {
-      const model = modelsById().get(modelId);
+      const model = modelsById.get(modelId);
       if (compareAuto && model) {
         setPanels(autoPanels(model));
         setInitializedFromRoute(true);
@@ -1261,9 +1274,9 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
     }
 
     if (accountId) {
-      const account = accountsById().get(accountId);
+      const account = accountsById.get(accountId);
       if (account) {
-        const compatibleModels = models().filter((model) => accountSupports(account, model));
+        const compatibleModels = models.filter((model) => accountSupports(account, model));
         setPanels(
           compatibleModels.length > 0
             ? compatibleModels.map((model) => ({ id: Ids.short(), modelId: model.id, provider: null, accountId }))
@@ -1278,7 +1291,7 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function syncRoute(query: PlaygroundQuery) {
-    if (!initializedFromRoute() || !options()) return;
+    if (!initializedFromRoute || !options) return;
 
     applyQuery(query);
     const modelId = Query.string(query.model);
@@ -1286,7 +1299,7 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
     const compareAuto = autoCompare(query.compare);
 
     if (modelId) {
-      const model = modelsById().get(modelId);
+      const model = modelsById.get(modelId);
       if (compareAuto && model) {
         setPanels(autoPanels(model));
         setResponses({});
@@ -1300,9 +1313,9 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
       }
     }
 
-    const account = accountId ? accountsById().get(accountId) : undefined;
+    const account = accountId ? accountsById.get(accountId) : undefined;
     if (account && accountId) {
-      const compatibleModels = models().filter((m) => accountSupports(account, m));
+      const compatibleModels = models.filter((m) => accountSupports(account, m));
       setPanels(
         compatibleModels.length > 0
           ? compatibleModels.map((m) => ({ id: Ids.short(), modelId: m.id, provider: null, accountId }))
@@ -1313,44 +1326,45 @@ export function createPlayground(routeQuery: () => PlaygroundQuery) {
   }
 
   function pruneUnavailablePanels() {
-    const availableIds = filteredModelIds();
-    setPanels((current) =>
-      current.map((panel) =>
-        panel.modelId && !availableIds.has(panel.modelId) ? { ...panel, modelId: null, provider: null, accountId: null } : panel
-      )
+    const availableIds = filteredModelIds;
+    const nextPanels = panels.map((panel) =>
+      panel.modelId && !availableIds.has(panel.modelId) ? { ...panel, modelId: null, provider: null, accountId: null } : panel
     );
-    setActiveFamilyPresets((current) => current.filter((family) => familyPresets().some((preset) => preset.family === family)));
-    setActiveProviderPresets((current) =>
-      current.filter((provider) => providerPresets().some((preset) => preset.provider === provider))
-    );
+    if (nextPanels.some((panel, index) => panel !== panels[index])) setPanels(nextPanels);
+    const nextFamilies = activeFamilyPresets.filter((family) => familyPresets.some((preset) => preset.family === family));
+    if (nextFamilies.length !== activeFamilyPresets.length) setActiveFamilyPresets(nextFamilies);
+    const nextProviders = activeProviderPresets.filter((provider) => providerPresets.some((preset) => preset.provider === provider));
+    if (nextProviders.length !== activeProviderPresets.length) setActiveProviderPresets(nextProviders);
   }
 
   function syncLiveTimer() {
-    if (isAnyLoading()) {
-      if (liveTimer) return;
-      liveTimer = setInterval(() => setLiveNow(Date.now()), 100);
+    if (isAnyLoading) {
+      if (liveTimerRef.current) return;
+      liveTimerRef.current = setInterval(() => setLiveNow(Date.now()), 100);
       return;
     }
 
-    if (liveTimer) {
-      clearInterval(liveTimer);
-      liveTimer = null;
+    if (liveTimerRef.current) {
+      clearInterval(liveTimerRef.current);
+      liveTimerRef.current = null;
     }
   }
 
-  onMount(() => {
+  useEffect(() => {
     setProviderPresetExpanded(true);
     if (window.matchMedia("(min-width: 640px)").matches) setFamilyPresetExpanded(true);
-  });
+  }, []);
 
-  onCleanup(() => {
+  useEffect(() => {
+    return () => {
     stopAll();
-    if (liveTimer) clearInterval(liveTimer);
-    if (longPressTimer) clearTimeout(longPressTimer);
-    if (overviewTimer) clearTimeout(overviewTimer);
+    if (liveTimerRef.current) clearInterval(liveTimerRef.current);
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    if (overviewTimerRef.current) clearTimeout(overviewTimerRef.current);
     for (const timeout of copyErrorTimeouts.values()) clearTimeout(timeout);
     copyErrorTimeouts.clear();
-  });
+    };
+  }, []);
 
   return {
     SCENARIOS,

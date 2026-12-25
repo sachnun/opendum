@@ -1,5 +1,6 @@
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
-import { useLocation, useNavigate } from "@solidjs/router";
+import { useState, useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { compareText } from "@opendum/models/compare";
 import { SORT_ORDER, anchorId } from "@opendum/models/ranking";
 import { compareEntries } from "@opendum/models/sort";
@@ -8,11 +9,11 @@ import { labelOf } from "@opendum/providers/provider-accounts";
 import type { UsageData } from "@opendum/providers/contract";
 import type { ModelListItem } from "~/lib/api-types";
 import { api } from "~/api";
-import { isAuditMode } from "~/lib/audit";
+import { useIsAuditMode } from "~/lib/audit";
 import { dataKeys } from "~/lib/data-keys";
 import { invalidation } from "~/lib/invalidate";
+import { queryClient } from "~/lib/query-client";
 import { useLiveEvent } from "~/lib/live-event";
-import { createQuery } from "~/lib/query";
 import { Routes } from "~/lib/routes";
 import { decodeHash, settle } from "~/lib/settle";
 import { costEntries, costPoints, type ModelCost } from "~/lib/model-cost";
@@ -31,28 +32,36 @@ const STATS_BATCH_SIZE = 24;
 const STATS_ROOT_MARGIN = "600px 0px";
 const HIGHLIGHT_DURATION_MS = 2500;
 
-export function ModelsPage(): JSX.Element {
+export function ModelsPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const auditMode = useIsAuditMode();
 
-  const modelsQuery = createQuery<ModelListItem[]>(dataKeys.models, () => api.models.list({ includeStats: false }));
-  const models = () => modelsQuery.data() ?? [];
+  const modelsQuery = useQuery({
+    queryKey: dataKeys.models,
+    queryFn: () => api.models.list({ includeStats: false }),
+  });
+  const models = modelsQuery.data ?? [];
 
-  const [statsById, setStatsById] = createSignal<Record<string, ModelStats>>({});
-  const [pendingModelId, setPendingModelId] = createSignal<string | null>(null);
-  const [copiedModelId, setCopiedModelId] = createSignal<string | null>(null);
-  const [visibleModelIds, setVisibleModelIds] = createSignal(new Set<string>());
-  const [highlightedModelId, setHighlightedModelId] = createSignal<string | null>(null);
-  let modelsRoot: HTMLDivElement | undefined;
-  let highlightTimer: ReturnType<typeof setTimeout> | null = null;
-  let statsTimer: ReturnType<typeof setTimeout> | null = null;
-  let statsObserver: IntersectionObserver | null = null;
-  const queuedStatsIds = new Set<string>();
-  const forceStatsIds = new Set<string>();
-  const loadingStatsIds = new Set<string>();
-  const intersectingModelIds = new Set<string>();
+  const [statsById, setStatsById] = useState<Record<string, ModelStats>>({});
+  const [pendingModelId, setPendingModelId] = useState<string | null>(null);
+  const [copiedModelId, setCopiedModelId] = useState<string | null>(null);
+  const [visibleModelIds, setVisibleModelIds] = useState(new Set<string>());
+  const [highlightedModelId, setHighlightedModelId] = useState<string | null>(null);
+  const modelsRootRef = useRef<HTMLDivElement | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statsObserverRef = useRef<IntersectionObserver | null>(null);
+  const queuedStatsIds = useRef(new Set<string>()).current;
+  const forceStatsIds = useRef(new Set<string>()).current;
+  const loadingStatsIds = useRef(new Set<string>()).current;
+  const intersectingModelIds = useRef(new Set<string>()).current;
+  const statsByIdRef = useRef<Record<string, ModelStats>>({});
+  const copiedModelIdRef = useRef<string | null>(null);
 
   const emptyModelStats = emptyStats(dayKeys(MODEL_STATS_DAYS), hourKeys(LOOKBACK_HOURS));
+  statsByIdRef.current = statsById;
+  copiedModelIdRef.current = copiedModelId;
 
   function isLinked(model: ModelListItem) {
     return model.available !== false;
@@ -62,14 +71,14 @@ export function ModelsPage(): JSX.Element {
     return isLinked(model) && model.isEnabled;
   }
 
-  const customModelIds = createMemo(() => new Set(models().filter((model) => model.custom).map((model) => model.id)));
+  const customModelIds = ((() => new Set(models.filter((model) => model.custom).map((model) => model.id)))());
   const enabledModelCount = () =>
-    models().filter((model) => model.available !== false && model.isEnabled).length;
+    models.filter((model) => model.available !== false && model.isEnabled).length;
 
-  const modelSections = createMemo(() => {
+  const modelSections = ((() => {
     const groupedModels = new Map<string, ModelListItem[]>();
 
-    for (const model of models()) {
+    for (const model of models) {
       const family = model.family && model.family.trim().length > 0 ? model.family : "Others";
       const familyModels = groupedModels.get(family) ?? [];
       familyModels.push(model);
@@ -102,32 +111,32 @@ export function ModelsPage(): JSX.Element {
     }
 
     return sections;
-  });
+  })());
 
   function observeCards() {
-    if (!statsObserver) return;
-    const root = modelsRoot;
+    if (!statsObserverRef.current) return;
+    const root = modelsRootRef.current;
     if (!root) return;
 
-    statsObserver.disconnect();
+    statsObserverRef.current.disconnect();
     intersectingModelIds.clear();
 
     for (const element of root.querySelectorAll<HTMLElement>("[data-model-id]")) {
-      statsObserver.observe(element);
+      statsObserverRef.current.observe(element);
     }
   }
 
   function queueStats(modelIds: Iterable<string>, options: { force?: boolean } = {}) {
     for (const modelId of modelIds) {
-      if (!options.force && statsById()[modelId]) continue;
+      if (!options.force && statsByIdRef.current[modelId]) continue;
       if (loadingStatsIds.has(modelId)) continue;
       queuedStatsIds.add(modelId);
       if (options.force) forceStatsIds.add(modelId);
     }
 
-    if (queuedStatsIds.size === 0 || statsTimer) return;
-    statsTimer = setTimeout(() => {
-      statsTimer = null;
+    if (queuedStatsIds.size === 0 || statsTimerRef.current) return;
+    statsTimerRef.current = setTimeout(() => {
+      statsTimerRef.current = null;
       void flushStats();
     }, 80);
   }
@@ -141,19 +150,19 @@ export function ModelsPage(): JSX.Element {
     await loadStats(modelIds, { force });
 
     if (queuedStatsIds.size > 0) {
-      statsTimer = setTimeout(() => {
-        statsTimer = null;
+      statsTimerRef.current = setTimeout(() => {
+        statsTimerRef.current = null;
         void flushStats();
       }, 80);
     }
   }
 
   async function loadStats(modelIds: string[], options: { force?: boolean } = {}) {
-    const availableModelIds = new Set(models().filter((model) => model.available !== false).map((model) => model.id));
+    const availableModelIds = new Set(models.filter((model) => model.available !== false).map((model) => model.id));
     const requestedModelIds = Array.from(new Set(modelIds))
-      .filter((modelId) => availableModelIds.has(modelId) && !customModelIds().has(modelId))
+      .filter((modelId) => availableModelIds.has(modelId) && !customModelIds.has(modelId))
       .filter((modelId) => !loadingStatsIds.has(modelId))
-      .filter((modelId) => options.force || !statsById()[modelId]);
+      .filter((modelId) => options.force || !statsByIdRef.current[modelId]);
 
     if (requestedModelIds.length === 0) return;
 
@@ -173,7 +182,7 @@ export function ModelsPage(): JSX.Element {
   useLiveEvent("usage", applyUsage);
 
   function pruneStats() {
-    const availableModelIds = new Set(models().filter((model) => model.available !== false).map((model) => model.id));
+    const availableModelIds = new Set(models.filter((model) => model.available !== false).map((model) => model.id));
 
     setStatsById((current) =>
       Object.fromEntries(Object.entries(current).filter(([modelId]) => availableModelIds.has(modelId)))
@@ -187,31 +196,31 @@ export function ModelsPage(): JSX.Element {
     }
   }
 
-  createEffect(
-    on(models, () => {
-      pruneStats();
-      queueMicrotask(observeCards);
-    })
-  );
+  const modelsKey = models.map((model) => `${model.id}:${model.available !== false}`).join("\n");
+  const modelSectionsKey = modelSections.map((section) => section.anchorId).join("\n");
 
-  createEffect(
-    on(modelSections, () => {
-      queueMicrotask(observeCards);
-    })
-  );
+  useEffect(() => {
+    pruneStats();
+    queueMicrotask(observeCards);
+  }, [modelsKey]);
+
+  useEffect(() => {
+    queueMicrotask(observeCards);
+  }, [modelSectionsKey]);
+
 
   async function copyId(modelId: string) {
     await navigator.clipboard.writeText(modelId);
     setCopiedModelId(modelId);
     window.setTimeout(() => {
-      if (copiedModelId() === modelId) setCopiedModelId(null);
+      if (copiedModelIdRef.current === modelId) setCopiedModelId(null);
     }, 2000);
   }
 
   function applyEnabled(modelId: string, enabled: boolean) {
-    const current = modelsQuery.data();
+    const current = modelsQuery.data;
     if (!current) return;
-    modelsQuery.setData(current.map((model) => (model.id === modelId ? { ...model, isEnabled: enabled } : model)));
+    queryClient.setQueryData<ModelListItem[]>(dataKeys.models, current.map((model) => (model.id === modelId ? { ...model, isEnabled: enabled } : model)));
   }
 
   function costSummary(cost: ModelCost) {
@@ -219,7 +228,7 @@ export function ModelsPage(): JSX.Element {
   }
 
   async function enableModel(model: ModelListItem, enabled: boolean) {
-    if (isAuditMode() || model.available === false) return;
+    if (auditMode || model.available === false) return;
     setPendingModelId(model.id);
     const previousValue = model.isEnabled;
     applyEnabled(model.id, enabled);
@@ -241,32 +250,28 @@ export function ModelsPage(): JSX.Element {
     return decodeHash(id);
   }
 
-  createEffect(
-    on(
-      () => location.hash,
-      (raw) => {
-        const hashRaw = raw.startsWith("#") ? raw.slice(1) : raw;
-        if (!hashRaw.startsWith("model-")) return;
-        const id = hashModel(raw);
-        if (!id) return;
-        if (highlightedModelId() === id) return;
+  useEffect(() => {
+    const raw = location.hash;
+    const hashRaw = raw.startsWith("#") ? raw.slice(1) : raw;
+    if (!hashRaw.startsWith("model-")) return;
+    const id = hashModel(raw);
+    if (!id) return;
+    if (highlightedModelId === id) return;
 
-        setHighlightedModelId(id);
-        if (highlightTimer) clearTimeout(highlightTimer);
-        highlightTimer = setTimeout(() => {
-          setHighlightedModelId(null);
-          highlightTimer = null;
-        }, HIGHLIGHT_DURATION_MS);
+    setHighlightedModelId(id);
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedModelId(null);
+      highlightTimerRef.current = null;
+    }, HIGHLIGHT_DURATION_MS);
 
-        if (location.pathname === Routes.models) {
-          window.history.replaceState(window.history.state, "", Routes.models);
-        }
-      }
-    )
-  );
+    if (location.pathname === Routes.models) {
+      window.history.replaceState(window.history.state, "", Routes.models);
+    }
+  }, [location.hash]);
 
-  onMount(() => {
-    statsObserver = new IntersectionObserver(
+  useEffect(() => {
+    statsObserverRef.current = new IntersectionObserver(
       (entries) => {
         const visibleIds: string[] = [];
 
@@ -290,189 +295,160 @@ export function ModelsPage(): JSX.Element {
     );
 
     observeCards();
-  });
 
-  onCleanup(() => {
-    statsObserver?.disconnect();
-    statsObserver = null;
-    if (statsTimer) clearTimeout(statsTimer);
-    if (highlightTimer) clearTimeout(highlightTimer);
-  });
+  return () => {
+    statsObserverRef.current?.disconnect();
+    statsObserverRef.current = null;
+    if (statsTimerRef.current) clearTimeout(statsTimerRef.current);
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+  };
+  }, []);
 
   function openPlayground(modelId: string) {
-    const params = new URLSearchParams({ model: modelId, compare: "auto" }).toString();
-    navigate(`${Routes.playground}?${params}`);
+    void navigate({ to: Routes.playground as never, search: { model: modelId, compare: "auto" } as never });
   }
 
   return (
-    <div ref={modelsRoot} class="space-y-6">
-      <div class="web-header-divider">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-xl font-semibold">Models</h2>
+    <div ref={modelsRootRef} className="space-y-6">
+      <div className="web-header-divider">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-xl font-semibold">Models</h2>
           <UiBadge variant="outline">
-            {enabledModelCount()}/{models().length}
+            {enabledModelCount()}/{models.length}
           </UiBadge>
         </div>
       </div>
 
-      <DataNotice error={modelsQuery.error()} />
-      <Show when={models().length > 0}>
-        <div class="space-y-6">
-          <For each={modelSections()}>
-            {(section) => (
-              <section id={section.anchorId} class="scroll-mt-24 space-y-4 md:space-y-2">
-                <div class="flex items-center gap-2">
-                  <h3 class="text-sm font-semibold">{section.name}</h3>
-                  <UiBadge variant="outline" class="text-[10px] font-normal">
+      <DataNotice error={modelsQuery.error ?? undefined} />
+      {(models.length > 0 && (<>
+        <div className="space-y-6">
+          {modelSections.map((section) => (<section key={section.anchorId} id={section.anchorId} className="scroll-mt-24 space-y-4 md:space-y-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-semibold">{section.name}</h3>
+                  <UiBadge variant="outline" className="text-[10px] font-normal">
                     {section.models.length} models
                   </UiBadge>
                 </div>
-                <div class="web-card-grid">
-                  <For each={section.models}>
-                    {(model) => (
-                      <UiCard
+                <div className="web-card-grid">
+                  {section.models.map((model) => (<UiCard key={model.id}
                         id={`model-${model.id}`}
                         data-model-id={model.id}
-                        class={`flex h-full flex-col scroll-mt-20 bg-transparent [contain-intrinsic-size:auto_12rem] [content-visibility:auto] transition-[border-color,box-shadow] duration-[1800ms] ease-out${
+                        className={`flex h-full flex-col scroll-mt-20 bg-transparent [contain-intrinsic-size:auto_12rem] [content-visibility:auto] transition-[border-color,box-shadow] duration-[1800ms] ease-out${
                           isLinked(model) ? (isActive(model) ? "" : " opacity-65") : " grayscale opacity-40"
                         }${
-                          highlightedModelId() === model.id
+                          highlightedModelId === model.id
                             ? " border-primary shadow-[0_0_0_3px_var(--primary)]"
                             : " border-border shadow-none"
                         }`}
                       >
-                        <UiCardHeader class="pb-1">
-                          <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                        <UiCardHeader className="pb-1">
+                          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                             <button
                               type="button"
-                              class={`-m-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-md p-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                              className={`-m-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-md p-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
                                 isLinked(model) ? "cursor-pointer" : "cursor-default"
                               }`}
                               disabled={!isLinked(model)}
                               aria-label={`Copy model ID ${model.id}`}
                               onClick={() => void copyId(model.id)}
                             >
-                              <span class="flex size-3 shrink-0 items-center justify-center">
+                              <span className="flex size-3 shrink-0 items-center justify-center">
                                 <UiIcon
-                                  name={copiedModelId() === model.id ? "i-lucide-check" : "i-lucide-copy"}
-                                  class="size-3"
+                                  name={copiedModelId === model.id ? "i-lucide-check" : "i-lucide-copy"}
+                                  className="size-3"
                                 />
                               </span>
-                              <UiMarquee text={model.id} class="flex-1 font-mono text-sm font-semibold leading-5" />
+                              <UiMarquee text={model.id} className="flex-1 font-mono text-sm font-semibold leading-5" />
                             </button>
-                            <div class="mt-0.5 flex shrink-0 items-center gap-1.5">
-                              <Show
-                                when={isLinked(model)}
-                                fallback={
-                                  <button
-                                    type="button"
-                                    class="inline-flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
-                                    aria-label="Try in Playground"
-                                    onClick={() => openPlayground(model.id)}
-                                  >
-                                    <UiIcon name="i-lucide-flask-conical" class="size-3" />
-                                  </button>
-                                }
-                              >
+                            <div className="mt-0.5 flex shrink-0 items-center gap-1.5">
+                              {(isLinked(model) ? (<>
                                 <UiTooltip text="Playground">
                                   <button
                                     type="button"
-                                    class="inline-flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+                                    className="inline-flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
                                     aria-label="Try in Playground"
                                     onClick={() => openPlayground(model.id)}
                                   >
-                                    <UiIcon name="i-lucide-flask-conical" class="size-3" />
+                                    <UiIcon name="i-lucide-flask-conical" className="size-3" />
                                   </button>
                                 </UiTooltip>
-                              </Show>
-                              <span class="w-5 text-right text-[11px] leading-none text-muted-foreground">
+                              </>) : (<button
+                                    type="button"
+                                    className="inline-flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+                                    aria-label="Try in Playground"
+                                    onClick={() => openPlayground(model.id)}
+                                  >
+                                    <UiIcon name="i-lucide-flask-conical" className="size-3" />
+                                  </button>))}
+                              <span className="w-5 text-right text-[11px] leading-none text-muted-foreground">
                                 {isActive(model) ? "On" : "Off"}
                               </span>
                               <UiSwitch
                                 checked={isActive(model)}
-                                disabled={!isLinked(model) || pendingModelId() === model.id || isAuditMode()}
+                                disabled={!isLinked(model) || pendingModelId === model.id || auditMode}
                                 title={isLinked(model) ? (model.isEnabled ? "Disable" : "Enable") : undefined}
                                 onCheckedChange={(checked) => void enableModel(model, checked)}
                               />
                             </div>
                           </div>
 
-                          <div class="mt-1 flex items-start justify-between gap-2">
-                            <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-                              <For each={model.providers}>
-                                {(provider) => (
-                                  <UiBadge
+                          <div className="mt-1 flex items-start justify-between gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              {model.providers.map((provider) => (<UiBadge key={provider}
                                     variant="outline"
-                                    class={
+                                    className={
                                       isLinked(model)
                                         ? "text-[10px] font-normal"
                                         : "text-[10px] font-normal border-border/60 text-muted-foreground opacity-70"
                                     }
                                   >
                                     {labelOf(provider)}
-                                  </UiBadge>
-                                )}
-                              </For>
+                                  </UiBadge>))}
                             </div>
-                            <Show when={model.cost}>
-                              {(cost) => (
-                                <UiTooltip
+                            {(model.cost ? (<UiTooltip
                                   side="left"
                                   trigger={(triggerProps) => (
                                     <span
                                       {...asSpanProps(triggerProps)}
-                                      class="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] font-normal leading-none text-muted-foreground tabular-nums"
+                                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] font-normal leading-none text-muted-foreground tabular-nums"
                                     >
-                                      <UiIcon name="i-lucide-coins" class="size-3" />
-                                      {costSummary(cost())}
+                                      <UiIcon name="i-lucide-coins" className="size-3" />
+                                      {costSummary(model.cost as ModelCost)}
                                     </span>
                                   )}
                                   content={
-                                    <div class="space-y-0.5">
-                                      <p class="font-medium">Cost in points per 1M tokens</p>
-                                      <For each={costEntries(cost())}>
-                                        {(entry) => (
-                                          <p>
+                                    <div className="space-y-0.5">
+                                      <p className="font-medium">Cost in points per 1M tokens</p>
+                                      {(costEntries(model.cost as ModelCost)).map((entry) => (<p>
                                             {entry.label}: {costPoints(entry.value)}
-                                          </p>
-                                        )}
-                                      </For>
+                                          </p>))}
                                     </div>
                                   }
-                                />
-                              )}
-                            </Show>
+                                />) : null)}
                           </div>
                         </UiCardHeader>
 
-                        <UiCardContent class="flex flex-1 flex-col pt-0">
-                          <div class="mt-auto space-y-3">
+                        <UiCardContent className="flex flex-1 flex-col pt-0">
+                          <div className="mt-auto space-y-3">
                             <ModelFeatureBadges model={model} />
-                            <Show
-                              when={visibleModelIds().has(model.id)}
-                              fallback={<div class="min-h-[7.75rem]" aria-hidden="true" />}
-                            >
+                            {(visibleModelIds.has(model.id) ? (<>
                               <ModelStatsPanel
                                 stats={model.stats ?? emptyModelStats}
-                                statsMap={statsById()}
+                                statsMap={statsById}
                                 modelId={model.id}
                                 label={model.id}
                                 disabled={!isActive(model)}
                                 compact
                                 animateDeltas={false}
                               />
-                            </Show>
+                            </>) : (<div className="min-h-[7.75rem]" aria-hidden="true" />))}
                           </div>
                         </UiCardContent>
-                      </UiCard>
-                    )}
-                  </For>
+                      </UiCard>))}
                 </div>
-              </section>
-            )}
-          </For>
+              </section>))}
         </div>
-      </Show>
+      </>))}
     </div>
   );
 }

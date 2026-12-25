@@ -348,7 +348,8 @@
     "**/.edgeone/**",
     "**/dist/**",
     "**/coverage/**",
-    "**/src/hyper/**"
+    "**/src/hyper/**",
+    "**/routeTree.gen.ts"
   ],
   "overrides": [
     {

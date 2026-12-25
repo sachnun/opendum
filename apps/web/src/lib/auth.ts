@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { useSyncExternalStore } from "react";
 import {
   clearTokens,
   activeToken,
@@ -12,18 +12,54 @@ import {
   type AuthUser,
 } from "~/lib/auth-token";
 import { baseApiUrl } from "~/lib/config";
-import { clearQueries } from "~/lib/query";
+import { queryClient } from "~/lib/query-client";
 import { raise, settle } from "~/lib/settle";
 import { Routes } from "~/lib/routes";
 
-const [claims, setClaims] = createSignal<AccessTokenClaims | null>(readClaims());
-const [hasSession, setHasSession] = createSignal(Boolean(sessionToken()));
+let claimsSnapshot: AccessTokenClaims | null = readClaims();
+let hasSessionSnapshot = Boolean(sessionToken());
 
-export const authClaims = claims;
-export const isAuthenticated = hasSession;
+const listeners = new Set<() => void>();
+
+function emit(): void {
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function setClaims(next: AccessTokenClaims | null): void {
+  claimsSnapshot = next;
+  emit();
+}
+
+function setHasSession(next: boolean): void {
+  hasSessionSnapshot = next;
+  emit();
+}
+
+export function authClaims(): AccessTokenClaims | null {
+  return claimsSnapshot;
+}
+
+export function isAuthenticated(): boolean {
+  return hasSessionSnapshot;
+}
+
+export function useAuthClaims(): AccessTokenClaims | null {
+  return useSyncExternalStore(subscribe, () => claimsSnapshot, () => claimsSnapshot);
+}
+
+export function useIsAuthenticated(): boolean {
+  return useSyncExternalStore(subscribe, () => hasSessionSnapshot, () => hasSessionSnapshot);
+}
 
 export function currentUser(): AuthUser | null {
-  return claims()?.user ?? null;
+  return claimsSnapshot?.user ?? null;
 }
 
 export function sanitizeRedirect(value: string | undefined): string | null {
@@ -64,7 +100,7 @@ export function applyAccessToken(token: string): void {
 
 export function expireSession(): void {
   clearTokens();
-  clearQueries([]);
+  queryClient.clear();
   setClaims(null);
   setHasSession(false);
 }

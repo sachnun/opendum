@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, type Accessor } from "solid-js";
+import { useEffect, useRef, useState, type PointerEvent, type SyntheticEvent } from "react";
 import type { Account } from "~/lib/account-format";
 import type { AccountUpdateData } from "~/lib/api-types";
 import { api } from "~/api";
@@ -20,59 +20,58 @@ export interface AccountActionsHandlers {
   onDeleted: (id: string) => void;
 }
 
-export function createAccountActions(account: Accessor<Account>, readonly: Accessor<boolean>, handlers: AccountActionsHandlers) {
-  const [isToggling, setIsToggling] = createSignal(false);
-  const [isTemporaryDisabling, setIsTemporaryDisabling] = createSignal(false);
-  const [savingName, setSavingName] = createSignal(false);
-  const [deleting, setDeleting] = createSignal(false);
-  const [editName, setEditName] = createSignal(account().name);
-  const [temporaryOffAmount, setTemporaryOffAmount] = createSignal(30);
-  const [temporaryOffUnit, setTemporaryOffUnit] = createSignal<TemporaryOffUnit>("minutes");
-  const [temporaryOffError, setTemporaryOffError] = createSignal("");
-  const [dialogOpen, setDialogOpen] = createSignal(false);
-  let suppressNextToggle = false;
-  let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+export function useAccountActions(account: Account, readonly: boolean, handlers: AccountActionsHandlers) {
+  const [isToggling, setIsToggling] = useState(false);
+  const [isTemporaryDisabling, setIsTemporaryDisabling] = useState(false);
+  const [savingName, setSavingName] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [editName, setEditName] = useState(account.name);
+  const [temporaryOffAmount, setTemporaryOffAmount] = useState(30);
+  const [temporaryOffUnit, setTemporaryOffUnit] = useState<TemporaryOffUnit>("minutes");
+  const [temporaryOffError, setTemporaryOffError] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const suppressNextToggleRef = useRef(false);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  const stateRef = useRef({ isToggling, isTemporaryDisabling });
+  stateRef.current = { isToggling, isTemporaryDisabling };
 
-  createEffect(
-    on(
-      () => account().name,
-      (value) => setEditName(value)
-    )
-  );
+  useEffect(() => {
+    setEditName(account.name);
+  }, [account.name]);
 
-  createEffect(
-    on(dialogOpen, (open) => {
-      if (!open) return;
-      setTemporaryOffAmount(30);
-      setTemporaryOffUnit("minutes");
-      setTemporaryOffError("");
-    })
-  );
+  useEffect(() => {
+    if (!dialogOpen) return;
+    setTemporaryOffAmount(30);
+    setTemporaryOffUnit("minutes");
+    setTemporaryOffError("");
+  }, [dialogOpen]);
 
   function offUntil(): Date | null {
-    const amount = Number(temporaryOffAmount());
+    const amount = Number(temporaryOffAmount);
     if (!Number.isFinite(amount) || amount < 1) return null;
 
-    const unit = TEMPORARY_OFF_UNITS.find((entry) => entry.value === temporaryOffUnit());
+    const unit = TEMPORARY_OFF_UNITS.find((entry) => entry.value === temporaryOffUnit);
     if (!unit) return null;
 
     return new Date(Date.now() + Math.floor(amount) * unit.multiplier);
   }
 
   function clearLongPress() {
-    if (!longPressTimer) return;
-    clearTimeout(longPressTimer);
-    longPressTimer = null;
+    if (!longPressTimerRef.current) return;
+    clearTimeout(longPressTimerRef.current);
+    longPressTimerRef.current = null;
   }
 
   function startLongPress(event: PointerEvent) {
-    if (readonly()) return;
-    if (!account().isActive || isToggling() || isTemporaryDisabling()) return;
+    if (readonly) return;
+    if (!accountRef.current.isActive || stateRef.current.isToggling || stateRef.current.isTemporaryDisabling) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
 
     clearLongPress();
-    longPressTimer = setTimeout(() => {
-      suppressNextToggle = true;
+    longPressTimerRef.current = setTimeout(() => {
+      suppressNextToggleRef.current = true;
       setDialogOpen(true);
       clearLongPress();
     }, LONG_PRESS_MS);
@@ -82,33 +81,37 @@ export function createAccountActions(account: Accessor<Account>, readonly: Acces
     clearLongPress();
   }
 
-  function toggleClick(event: Event) {
-    if (!suppressNextToggle) return;
+  function toggleClick(event: SyntheticEvent) {
+    if (!suppressNextToggleRef.current) return;
 
     event.preventDefault();
     event.stopPropagation();
     setTimeout(() => {
-      suppressNextToggle = false;
+      suppressNextToggleRef.current = false;
     }, 0);
   }
 
-  onCleanup(() => clearLongPress());
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    };
+  }, []);
 
   async function toggleActive() {
-    if (readonly()) return;
-    if (suppressNextToggle) {
-      suppressNextToggle = false;
+    if (readonly) return;
+    if (suppressNextToggleRef.current) {
+      suppressNextToggleRef.current = false;
       return;
     }
 
     setIsToggling(true);
-    const result = await api.accounts.update({ id: account().id, isActive: !account().isActive });
+    const result = await api.accounts.update({ id: account.id, isActive: !account.isActive });
     setIsToggling(false);
     if (result.success) handlers.onActiveUpdated(result.data);
   }
 
   async function disableTemporarily() {
-    if (readonly()) return;
+    if (readonly) return;
     const disabledUntil = offUntil();
     if (!disabledUntil) {
       setTemporaryOffError("Please choose at least 1 minute, hour, or day.");
@@ -117,7 +120,7 @@ export function createAccountActions(account: Accessor<Account>, readonly: Acces
 
     setIsTemporaryDisabling(true);
     setTemporaryOffError("");
-    const result = await api.accounts.update({ id: account().id, disabledUntil: disabledUntil.toISOString() });
+    const result = await api.accounts.update({ id: account.id, disabledUntil: disabledUntil.toISOString() });
     setIsTemporaryDisabling(false);
     if (!result.success) {
       setTemporaryOffError(result.error);
@@ -128,19 +131,19 @@ export function createAccountActions(account: Accessor<Account>, readonly: Acces
   }
 
   async function renameAccount() {
-    if (readonly()) return;
+    if (readonly) return;
     setSavingName(true);
-    const result = await api.accounts.update({ id: account().id, name: editName() });
+    const result = await api.accounts.update({ id: account.id, name: editName });
     setSavingName(false);
     if (result.success) handlers.onRenamed(result.data);
   }
 
   async function deleteAccount() {
-    if (readonly()) return;
+    if (readonly) return;
     setDeleting(true);
-    const result = await api.accounts.delete({ id: account().id });
+    const result = await api.accounts.delete({ id: account.id });
     setDeleting(false);
-    if (result.success) handlers.onDeleted(account().id);
+    if (result.success) handlers.onDeleted(account.id);
   }
 
   return {

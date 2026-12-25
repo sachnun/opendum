@@ -1,8 +1,8 @@
-import { For, Show, createEffect, createMemo, createSignal, on, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { accountPath } from "@opendum/providers/provider-accounts";
 import type { AccountOverviewData } from "~/lib/api-types";
-import { auditState, auditUser, isAuditMode } from "~/lib/audit";
+import { useAuditRefreshVersion, useAuditUser, useIsAuditMode } from "~/lib/audit";
 import {
   compactNumber,
   dailyPoints,
@@ -14,7 +14,6 @@ import {
   signedInteger,
   signedPercent,
   statValues,
-  type DurationPoint,
   type StatDeltaTone,
   type StatMetric,
 } from "~/lib/account-format";
@@ -41,30 +40,32 @@ function indicatorBadge(indicator: string) {
   return { label: "Healthy", class: "border-green-500 text-green-600" };
 }
 
-export function ProviderOverviewCard(props: ProviderOverviewCardProps): JSX.Element {
-  const [statHitEffects, setStatHitEffects] = createSignal<Record<string, StatHit>>({});
-  const [previousStatValues, setPreviousStatValues] = createSignal<Record<string, number> | null>(null);
-  const [previousAnimationKey, setPreviousAnimationKey] = createSignal<string | null>(null);
-  const [baselineContextKey, setBaselineContextKey] = createSignal<string | null>(null);
+export function ProviderOverviewCard(props: ProviderOverviewCardProps) {
+  const [statHitEffects, setStatHitEffects] = useState<Record<string, StatHit>>({});
+  const previousStatValuesRef = useRef<Record<string, number> | null>(null);
+  const previousAnimationKeyRef = useRef<string | null>(null);
+  const baselineContextKeyRef = useRef<string | null>(null);
+  const auditRefreshVersion = useAuditRefreshVersion();
+  const auditMode = useIsAuditMode();
+  const auditUser = useAuditUser();
 
-  const duration = createMemo(() => durationPoints(props.summary.stats.durationLast24Hours));
-  const durationValues = createMemo(() => duration().map((point) => point.avgDuration ?? 0));
-  const dailyValues = createMemo(() => dailyPoints(props.summary.stats.dailyRequests).map((point) => point.count));
-  const durationLabelPoints = createMemo(() => {
-    const points = duration();
-    const tickCount = Math.min(5, points.length);
+  const duration = durationPoints(props.summary.stats.durationLast24Hours);
+  const durationValues = duration.map((point) => point.avgDuration ?? 0);
+  const dailyValues = dailyPoints(props.summary.stats.dailyRequests).map((point) => point.count);
+  const durationLabelPoints = (() => {
+    const tickCount = Math.min(5, duration.length);
     const indexes = Array.from(
-      new Set(Array.from({ length: tickCount }, (_, index) => Math.round((index / (tickCount - 1 || 1)) * (points.length - 1))))
+      new Set(Array.from({ length: tickCount }, (_, index) => Math.round((index / (tickCount - 1 || 1)) * (duration.length - 1))))
     );
-    return indexes.map((index) => points[index]).filter(Boolean) as DurationPoint[];
-  });
+    return indexes.map((index) => duration[index]).filter(Boolean);
+  })();
 
-  const badge = () => (props.summary.active > 0 ? indicatorBadge(props.summary.indicator) : null);
-  const connected = () => props.summary.connected > 0;
-  const usageChartColor = () => (connected() ? "var(--chart-1)" : "var(--muted-foreground)");
-  const chartColorAlt = () => (connected() ? "var(--chart-2)" : "var(--muted-foreground)");
+  const badge = props.summary.active > 0 ? indicatorBadge(props.summary.indicator) : null;
+  const connected = props.summary.connected > 0;
+  const usageChartColor = connected ? "var(--chart-1)" : "var(--muted-foreground)";
+  const chartColorAlt = connected ? "var(--chart-2)" : "var(--muted-foreground)";
 
-  const statMetrics = createMemo<StatMetric[]>(() => [
+  const statMetrics: StatMetric[] = [
     {
       key: "totalRequests",
       label: "Requests",
@@ -94,39 +95,38 @@ export function ProviderOverviewCard(props: ProviderOverviewCardProps): JSX.Elem
       formatDelta: signedDuration,
       getTone: (delta) => (delta > 0 ? "negative" : "positive"),
     },
-  ]);
+  ];
 
-  const animationKey = createMemo(() => {
-    const userKey = isAuditMode() ? `audit:${auditUser()?.id ?? ""}` : "self";
-    return `${props.provider.key}:${userKey}:${auditState.auditRefreshVersion()}`;
-  });
+  const userKey = auditMode ? `audit:${auditUser?.id ?? ""}` : "self";
+  const animationKey = `${props.provider.key}:${userKey}:${auditRefreshVersion}`;
 
-  const stats = createMemo(() => statMetrics().map((stat) => ({ ...stat, hit: statHitEffects()[stat.key] })));
+  const stats = statMetrics.map((stat) => ({ ...stat, hit: statHitEffects[stat.key] }));
+  const statValuesKey = statMetrics.map((item) => `${item.key}:${item.numericValue}`).join("|");
 
-  createEffect(
-    on([statMetrics, animationKey], ([items, contextKey]) => {
-      const nextValues = statValues(items);
-      const previousValues = previousStatValues();
-      const previousContextKey = previousAnimationKey();
-      const contextChanged = previousContextKey !== contextKey;
+  useEffect(() => {
+    const nextValues = statValues(statMetrics);
+    const previousValues = previousStatValuesRef.current;
+    const previousContextKey = previousAnimationKeyRef.current;
+    const contextChanged = previousContextKey !== animationKey;
 
-      if (contextChanged) {
-        setPreviousStatValues(nextValues);
-        setPreviousAnimationKey(contextKey);
-        setBaselineContextKey(previousContextKey === null ? null : contextKey);
-        setStatHitEffects({});
-        return;
-      }
+    if (contextChanged) {
+      previousStatValuesRef.current = nextValues;
+      previousAnimationKeyRef.current = animationKey;
+      baselineContextKeyRef.current = previousContextKey === null ? null : animationKey;
+      setStatHitEffects({});
+      return;
+    }
 
-      if (!previousValues || baselineContextKey() === contextKey) {
-        setPreviousStatValues(nextValues);
-        setBaselineContextKey(null);
-        return;
-      }
+    if (!previousValues || baselineContextKeyRef.current === animationKey) {
+      previousStatValuesRef.current = nextValues;
+      baselineContextKeyRef.current = null;
+      return;
+    }
 
-      const nextHitEffects = { ...statHitEffects() };
+    setStatHitEffects((currentEffects) => {
+      const nextHitEffects = { ...currentEffects };
 
-      for (const item of items) {
+      for (const item of statMetrics) {
         const currentValue = nextValues[item.key];
         const previousValue = previousValues[item.key];
 
@@ -142,79 +142,67 @@ export function ProviderOverviewCard(props: ProviderOverviewCardProps): JSX.Elem
         };
       }
 
-      setPreviousStatValues(nextValues);
-      setPreviousAnimationKey(contextKey);
-      setStatHitEffects(nextHitEffects);
-    })
-  );
+      return nextHitEffects;
+    });
+    previousStatValuesRef.current = nextValues;
+    previousAnimationKeyRef.current = animationKey;
+  }, [animationKey, statValuesKey]);
 
   return (
-    <UiCard class="group relative h-full gap-3 border-transparent bg-transparent p-0 shadow-none transition-colors">
-      <A
-        href={accountPath(props.provider.slug)}
-        class="absolute inset-0 z-10 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    <UiCard className="group relative h-full gap-3 border-transparent bg-transparent p-0 shadow-none transition-colors">
+      <Link
+        to={accountPath(props.provider.slug) as never}
+        className="absolute inset-0 z-10 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         aria-label={`Open ${props.provider.label} accounts`}
       />
 
-      <div class="pointer-events-none relative z-20 flex items-start justify-between gap-2">
-        <div class="flex items-center gap-1">
+      <div className="pointer-events-none relative z-20 flex items-start justify-between gap-2">
+        <div className="flex items-center gap-1">
           <ProviderPinButton
-            class="pointer-events-auto"
+            className="pointer-events-auto"
             providerKey={props.provider.key}
             pinned={props.pinned}
             readonly={props.readonly}
             onToggled={props.onToggled}
           />
-          <UiCardTitle class="text-base">{props.provider.label}</UiCardTitle>
-          <Show when={props.summary.connected > 0}>
-            <UiBadge variant="outline" class="text-xs">
+          <UiCardTitle className="text-base">{props.provider.label}</UiCardTitle>
+          {props.summary.connected > 0 && (
+            <UiBadge variant="outline" className="text-xs">
               {props.summary.active}/{props.summary.connected}
             </UiBadge>
-          </Show>
-        </div>
-        <Show when={badge()}>
-          {(value) => (
-            <UiBadge variant="outline" class={value().class}>
-              {value().label}
-            </UiBadge>
           )}
-        </Show>
+        </div>
+        {badge && (
+          <UiBadge variant="outline" className={badge.class}>
+            {badge.label}
+          </UiBadge>
+        )}
       </div>
 
-      <UiCardContent class="pointer-events-none relative z-20 p-0">
-        <div class="space-y-2 rounded-md border border-border/70 p-2.5 transition-colors group-hover:border-border">
-          <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1.5">
-            <For each={stats()}>
-              {(stat) => (
-                <UsageStatMetric
-                  label={stat.label}
-                  value={stat.value}
-                  delta={stat.hit?.text}
-                  deltaKey={stat.hit?.version}
-                  deltaTone={stat.hit?.tone}
-                />
-              )}
-            </For>
+      <UiCardContent className="pointer-events-none relative z-20 p-0">
+        <div className="space-y-2 rounded-md border border-border/70 p-2.5 transition-colors group-hover:border-border">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1.5">
+            {stats.map((stat) => (
+              <UsageStatMetric key={stat.key} label={stat.label} value={stat.value} delta={stat.hit?.text} deltaKey={stat.hit?.version} deltaTone={stat.hit?.tone} />
+            ))}
           </div>
           <div>
             <UsageSparkline
-              values={durationValues()}
-              color={chartColorAlt()}
+              values={durationValues}
+              color={chartColorAlt}
               ariaLabel={`Average duration trend for ${props.provider.label} over last 24 hours`}
-              class="h-6"
+              className="h-6"
               height={24}
             />
-            <div class="mt-0.5 grid grid-cols-5 text-[9px]">
-              <For each={durationLabelPoints()}>
-                {(point) => (
-                  <span class={`truncate text-center ${prevDay(point.time) ? "text-muted-foreground" : "text-foreground/80"}`}>
-                    {hourLabel(point.time)}
-                  </span>
-                )}
-              </For>
+            <div className="mt-0.5 grid grid-cols-5 text-[9px]">
+              {durationLabelPoints.map((point, index) => (
+                <span key={index} className={`truncate text-center ${prevDay(point.time) ? "text-muted-foreground" : "text-foreground/80"}`}>
+                  {hourLabel(point.time)}
+                </span>
+              ))}
             </div>
           </div>
-          <UsageSparkline values={dailyValues()} color={usageChartColor()} ariaLabel={`Requests trend for ${props.provider.label}`} />
+          <UsageSparkline values={dailyValues} color={usageChartColor} ariaLabel={`Requests trend for ${props.provider.label}`} />
         </div>
       </UiCardContent>
     </UiCard>

@@ -1,4 +1,4 @@
-import { Show, createMemo, createSignal, type JSX } from "solid-js";
+import { useState } from "react";
 import { CalendarDate, type DateValue } from "@internationalized/date";
 import { format, isSameDay } from "date-fns";
 import { api } from "~/api";
@@ -38,19 +38,19 @@ function stamp(dateValue: DateValue | undefined, hour: number, minute: number): 
   return date;
 }
 
-export function ApiKeyExpiration(props: ApiKeyExpirationProps): JSX.Element {
-  const [open, setOpen] = createSignal(false);
-  const [isSaving, setIsSaving] = createSignal(false);
-  const [expiresAt, setExpiresAt] = createSignal<Date | null>(
+export function ApiKeyExpiration(props: ApiKeyExpirationProps) {
+  const [open, setOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [expiresAt, setExpiresAt] = useState<Date | null>(
     props.initialExpiresAt ? new Date(props.initialExpiresAt) : null
   );
-  const [draftDate, setDraftDate] = createSignal<DateValue | undefined>(calendarDate(expiresAt()));
-  const [draftHour, setDraftHour] = createSignal(expiresAt()?.getHours() ?? 23);
-  const [draftMinute, setDraftMinute] = createSignal(expiresAt()?.getMinutes() ?? 59);
-  const [errorMessage, setErrorMessage] = createSignal("");
+  const [draftDate, setDraftDate] = useState<DateValue | undefined>(calendarDate(expiresAt));
+  const [draftHour, setDraftHour] = useState(expiresAt?.getHours() ?? 23);
+  const [draftMinute, setDraftMinute] = useState(expiresAt?.getMinutes() ?? 59);
+  const [errorMessage, setErrorMessage] = useState("");
 
   function syncDraft() {
-    const value = expiresAt();
+    const value = expiresAt;
     setDraftDate(calendarDate(value));
     setDraftHour(value ? value.getHours() : 23);
     setDraftMinute(value ? value.getMinutes() : 59);
@@ -63,25 +63,25 @@ export function ApiKeyExpiration(props: ApiKeyExpirationProps): JSX.Element {
   }
 
   const isExpired = () => {
-    const value = expiresAt();
+    const value = expiresAt;
     return value != null && value < new Date();
   };
   const displayText = () => {
-    const value = expiresAt();
+    const value = expiresAt;
     return value ? format(value, "MMM d, yyyy HH:mm") : "No expiry";
   };
-  const draftExpiresAt = createMemo(() => stamp(draftDate(), draftHour(), draftMinute()));
-  const draftInPast = createMemo(() => {
-    const value = draftExpiresAt();
+  const draftExpiresAt = ((() => stamp(draftDate, draftHour, draftMinute))());
+  const draftInPast = ((() => {
+    const value = draftExpiresAt;
     return value ? value <= new Date() : false;
-  });
+  })());
 
   function pastDate(value: DateValue): boolean {
     return dateOnly(value) < format(new Date(), "yyyy-MM-dd");
   }
 
   function saveDraft() {
-    const value = draftExpiresAt();
+    const value = draftExpiresAt;
     if (!value) return;
 
     if (value <= new Date()) {
@@ -117,7 +117,7 @@ export function ApiKeyExpiration(props: ApiKeyExpirationProps): JSX.Element {
 
   return (
     <UiPopover
-      open={open()}
+      open={open}
       onOpenChange={handleOpenChange}
       align="start"
       contentClass="w-72 p-0"
@@ -125,67 +125,67 @@ export function ApiKeyExpiration(props: ApiKeyExpirationProps): JSX.Element {
         <button
           {...asButtonProps(triggerProps)}
           type="button"
-          class={`inline-flex cursor-pointer items-center gap-1 text-sm transition-colors hover:text-primary disabled:cursor-default disabled:pointer-events-none disabled:opacity-50 ${
+          className={`inline-flex cursor-pointer items-center gap-1 text-sm transition-colors hover:text-primary disabled:cursor-default disabled:pointer-events-none disabled:opacity-50 ${
             isExpired() ? "text-destructive" : "text-muted-foreground"
           }`}
-          disabled={isSaving() || props.readonly}
+          disabled={isSaving || props.readonly}
         >
-          <UiIcon name="i-lucide-calendar" class="size-3" />
+          <UiIcon name="i-lucide-calendar" className="size-3" />
           <span>{displayText()}</span>
         </button>
       )}
       content={
-        <div class="space-y-3 p-3">
-          <div class="space-y-1.5">
-            <p class="text-xs font-medium text-muted-foreground">Expiration date</p>
-            <UiCalendar value={draftDate()} onValueChange={setDraftDate} isDateDisabled={pastDate} class="border-0 p-0" />
+        <div className="space-y-3 p-3">
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Expiration date</p>
+            <UiCalendar value={draftDate} onValueChange={setDraftDate} isDateDisabled={pastDate} className="border-0 p-0" />
           </div>
-          <div class="space-y-1.5">
-            <p class="text-xs font-medium text-muted-foreground">Expiration time</p>
-            <div class="inline-flex h-9 items-center gap-1 rounded-md border border-input bg-background px-3 text-sm outline-none focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Expiration time</p>
+            <div className="inline-flex h-9 items-center gap-1 rounded-md border border-input bg-background px-3 text-sm outline-none focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
               <input
                 type="number"
                 min="0"
                 max="23"
-                value={String(draftHour()).padStart(2, "0")}
-                class={timeInputClass}
-                onInput={(event) => {
+                value={String(draftHour).padStart(2, "0")}
+                className={timeInputClass}
+                onChange={(event) => {
                   const parsed = Number.parseInt(event.currentTarget.value, 10);
                   if (Number.isFinite(parsed)) setDraftHour(Math.max(0, Math.min(23, parsed)));
                 }}
               />
-              <span class="text-muted-foreground">:</span>
+              <span className="text-muted-foreground">:</span>
               <input
                 type="number"
                 min="0"
                 max="59"
-                value={String(draftMinute()).padStart(2, "0")}
-                class={timeInputClass}
-                onInput={(event) => {
+                value={String(draftMinute).padStart(2, "0")}
+                className={timeInputClass}
+                onChange={(event) => {
                   const parsed = Number.parseInt(event.currentTarget.value, 10);
                   if (Number.isFinite(parsed)) setDraftMinute(Math.max(0, Math.min(59, parsed)));
                 }}
               />
             </div>
           </div>
-          <Show when={errorMessage()}>
-            <p class="text-xs text-destructive">{errorMessage()}</p>
-          </Show>
-          <div class="flex items-center justify-between gap-2 border-t pt-2">
+          {(errorMessage && (<>
+            <p className="text-xs text-destructive">{errorMessage}</p>
+          </>))}
+          <div className="flex items-center justify-between gap-2 border-t pt-2">
             <UiButton
               variant="ghost"
               size="sm"
-              class="h-7 gap-1 text-xs"
-              disabled={isSaving() || !expiresAt()}
+              className="h-7 gap-1 text-xs"
+              disabled={isSaving || !expiresAt}
               onClick={() => void saveExpiration(null)}
             >
-              <UiIcon name="i-lucide-x" class="size-3" />
+              <UiIcon name="i-lucide-x" className="size-3" />
               Remove expiration
             </UiButton>
             <UiButton
               size="sm"
-              class="h-7 text-xs"
-              disabled={isSaving() || !draftDate() || draftInPast()}
+              className="h-7 text-xs"
+              disabled={isSaving || !draftDate || draftInPast}
               onClick={saveDraft}
             >
               Save

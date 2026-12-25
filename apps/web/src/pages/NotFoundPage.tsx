@@ -1,22 +1,21 @@
-import { onMount, type JSX } from "solid-js";
-import { useNavigate, useSearchParams } from "@solidjs/router";
+import { useEffect } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { parentRoute } from "~/lib/routes";
 
-export function NotFoundPage(): JSX.Element {
+export function NotFoundPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
 
-  onMount(() => {
+  useEffect(() => {
     const path = window.location.pathname;
     const parent = parentRoute(path);
     if (parent !== path) {
-      navigate(parent, { replace: true });
+      void navigate({ to: parent as never, replace: true });
       return;
     }
 
-    const query = new URLSearchParams(searchParams as Record<string, string>).toString();
-    navigate(query ? `/?${query}` : "/", { replace: true });
-  });
+    const query = Object.fromEntries(new URLSearchParams(window.location.search));
+    void navigate({ to: "/", search: query as never, replace: true });
+  }, [navigate]);
 
   return <div />;
 }
