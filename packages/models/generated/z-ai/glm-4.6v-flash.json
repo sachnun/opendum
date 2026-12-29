@@ -28,7 +28,7 @@
   },
   "providerConfig": {
     "zenmux": {
-      "upstream": "z-ai/glm-4.6v-flash",
+      "upstream": "z-ai/glm-4.6v-flash-free",
       "contextWindow": 200000,
       "maxOutputTokens": 128000
     }
