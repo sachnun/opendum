@@ -1,14 +1,9 @@
 {
   "providers": [
     "opencode",
-    "freepi",
     "deepai"
   ],
   "providerConfig": {
-    "freepi": {
-      "contextWindow": 420000,
-      "maxOutputTokens": 32768
-    },
     "opencode": {
       "upstream": "hy4-flash-free"
     }

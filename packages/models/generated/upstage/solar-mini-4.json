@@ -1,7 +1,4 @@
 {
-  "providers": [
-    "freepi"
-  ],
   "reasoning": true,
   "modalities": {
     "input": [
@@ -10,11 +7,5 @@
     "output": [
       "text"
     ]
-  },
-  "providerConfig": {
-    "freepi": {
-      "contextWindow": 420000,
-      "maxOutputTokens": 32768
-    }
   }
 }
