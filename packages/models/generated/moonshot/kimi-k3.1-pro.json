@@ -2,10 +2,15 @@
   "providers": [
     "hyper",
     "deepai",
-    "nvidia_nim"
+    "nvidia_nim",
+    "freepi"
   ],
   "reasoning": true,
   "providerConfig": {
+    "freepi": {
+      "contextWindow": 262144,
+      "maxOutputTokens": 32768
+    },
     "nvidia_nim": {
       "upstream": "moonshotai/kimi-k3.1-pro"
     }

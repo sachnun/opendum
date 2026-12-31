@@ -1,5 +1,12 @@
 {
   "providers": [
-    "deepai"
-  ]
+    "deepai",
+    "freepi"
+  ],
+  "providerConfig": {
+    "freepi": {
+      "contextWindow": 262144,
+      "maxOutputTokens": 32768
+    }
+  }
 }

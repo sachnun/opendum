@@ -1,7 +1,8 @@
 {
   "providers": [
     "opencode",
-    "harbor"
+    "harbor",
+    "freepi"
   ],
   "reasoning": true,
   "reasoning_effort": [
@@ -36,6 +37,10 @@
     }
   },
   "providerConfig": {
+    "freepi": {
+      "contextWindow": 262144,
+      "maxOutputTokens": 32768
+    },
     "harbor": {
       "upstream": "mimo-v2.6-flash:free",
       "contextWindow": 1048576,

@@ -1,7 +1,4 @@
 {
-  "providers": [
-    "zenmux"
-  ],
   "reasoning": true,
   "reasoning_effort": [
     "high"
@@ -29,13 +26,6 @@
     "artificialAnalysis": {
       "index": 24.6,
       "estimated": false
-    }
-  },
-  "providerConfig": {
-    "zenmux": {
-      "upstream": "inclusionai/ling-3.0-flash-vl",
-      "contextWindow": 262144,
-      "maxOutputTokens": 32768
     }
   }
 }

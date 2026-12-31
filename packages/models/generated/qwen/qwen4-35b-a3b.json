@@ -2,5 +2,8 @@
   "providers": [
     "hyper"
   ],
+  "aliases": [
+    "qwen4-35b-a3b"
+  ],
   "reasoning": true
 }
