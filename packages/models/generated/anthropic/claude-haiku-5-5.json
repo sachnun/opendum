@@ -3,7 +3,8 @@
   "providers": [
     "zenmux",
     "kiro",
-    "deepai"
+    "deepai",
+    "clixad"
   ],
   "aliases": [
     "anthropic-claude-haiku-5.5",
@@ -46,6 +47,11 @@
     }
   },
   "providerConfig": {
+    "clixad": {
+      "upstream": "claude-haiku-5.5",
+      "contextWindow": 24000,
+      "maxOutputTokens": 32768
+    },
     "kiro": {
       "upstream": "claude-haiku-5.5",
       "contextWindow": 1000000,

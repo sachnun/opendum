@@ -15,6 +15,7 @@ import { zenmuxSource } from "@opendum/models/refresh/providers/zenmux";
 import { zroSource } from "@opendum/models/refresh/providers/zro";
 import { deepaiSource } from "@opendum/models/refresh/providers/deepai";
 import { freepiSource } from "@opendum/models/refresh/providers/freepi";
+import { clixadSource } from "@opendum/models/refresh/providers/clixad";
 import type { ModelSource } from "@opendum/models/refresh/sources/types";
 
 export const SOURCES: ReadonlyArray<ModelSource> = [
@@ -35,4 +36,5 @@ export const SOURCES: ReadonlyArray<ModelSource> = [
   zroSource,
   deepaiSource,
   freepiSource,
+  clixadSource,
 ];

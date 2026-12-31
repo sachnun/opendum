@@ -9,3 +9,4 @@ export * from "@opendum/providers/quota/fetchers/workbuddy";
 export * from "@opendum/providers/quota/fetchers/zro";
 export * from "@opendum/providers/quota/fetchers/deepai";
 export * from "@opendum/providers/quota/fetchers/freepi";
+export * from "@opendum/providers/quota/fetchers/clixad";

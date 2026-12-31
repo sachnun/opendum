@@ -1,5 +1,8 @@
 {
   "providerConfig": {
+    "clixad": {
+      "free": true
+    },
     "freepi": {
       "free": true
     },

@@ -14,6 +14,7 @@ export const providerDisplayNames: Record<string, string> = {
   zro: "Zro",
   deepai: "DeepAI",
   freepi: "FreePi",
+  clixad: "Clixad",
   opencode: "Opencode",
   kilo_code: "Kilo Code",
 };

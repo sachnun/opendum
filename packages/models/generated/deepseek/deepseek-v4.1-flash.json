@@ -9,7 +9,8 @@
     "opencode",
     "zro",
     "deepai",
-    "freepi"
+    "freepi",
+    "clixad"
   ],
   "aliases": [
     "deepseek-v4.1-flash",
@@ -49,6 +50,10 @@
     }
   },
   "providerConfig": {
+    "clixad": {
+      "contextWindow": 1048576,
+      "maxOutputTokens": 32768
+    },
     "deepai": {
       "contextWindow": 1048576,
       "maxOutputTokens": 131072

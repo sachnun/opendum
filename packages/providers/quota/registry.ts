@@ -10,6 +10,7 @@ import {
   zroQuota,
   deepaiQuota,
   freepiQuota,
+  clixadQuota,
 } from "@opendum/providers/quota/fetchers/index";
 import { fetchQuota as perchQuota } from "@opendum/providers/quota/perch";
 import type { AccountQuotaInfo, QuotaAccount, QuotaContext, QuotaFetcher } from "@opendum/providers/quota/types";
@@ -69,6 +70,11 @@ const FETCHERS: QuotaFetcher[] = [
     provider: "freepi",
     withoutToken: false,
     fetch: (ctx, account, accessToken, forceRefresh) => freepiQuota(ctx, account, accessToken, forceRefresh),
+  },
+  {
+    provider: "clixad",
+    withoutToken: false,
+    fetch: (ctx, account, accessToken, forceRefresh) => clixadQuota(ctx, account, accessToken, forceRefresh),
   },
 ];
 
